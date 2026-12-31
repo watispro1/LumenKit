@@ -2,626 +2,784 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content =
+        localStorage.getItem('color-scheme') ?? 'light dark';
+    } catch {}
+  </script>
   <title>LumenKit — Modular Discord.js Plugin System</title>
   <meta name="description" content="TypeScript-first, modular drop-in plugin system for discord.js v14 bots with typed config, guards, customId codecs, durable stores, and offline testing." />
-  <style>
-    :root {
-      --bg: #0b0e14;
-      --bg-elevated: #121722;
-      --bg-code: #0f141e;
-      --border: #222a3a;
-      --text: #e6ecf5;
-      --text-muted: #9aa7bd;
-      --accent: #7c8cff;
-      --accent-soft: rgba(124, 140, 255, 0.14);
-      --green: #3ddc97;
-      --amber: #f7b955;
-      --radius: 10px;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-
-    * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; }
-    body {
-      margin: 0;
-      font-family: var(--sans);
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.65;
-    }
-
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
-
-    .layout {
-      display: grid;
-      grid-template-columns: 260px minmax(0, 1fr);
-      min-height: 100vh;
-    }
-
-    aside {
-      position: sticky;
-      top: 0;
-      height: 100vh;
-      overflow-y: auto;
-      background: var(--bg-elevated);
-      border-right: 1px solid var(--border);
-      padding: 1.5rem 1.25rem;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      font-weight: 700;
-      font-size: 1.15rem;
-      margin-bottom: 0.35rem;
-      color: var(--text);
-    }
-
-    .brand-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent), var(--green));
-      box-shadow: 0 0 12px var(--accent);
-    }
-
-    .badge {
-      display: inline-block;
-      font-size: 0.72rem;
-      font-weight: 600;
-      padding: 0.15rem 0.5rem;
-      border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid rgba(124, 140, 255, 0.3);
-      margin-bottom: 1.25rem;
-    }
-
-    nav h4 {
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--text-muted);
-      margin: 1.2rem 0 0.45rem;
-    }
-
-    nav a {
-      display: block;
-      padding: 0.32rem 0.6rem;
-      border-radius: 6px;
-      color: var(--text-muted);
-      font-size: 0.9rem;
-    }
-
-    nav a:hover {
-      background: var(--accent-soft);
-      color: var(--text);
-      text-decoration: none;
-    }
-
-    main {
-      max-width: 920px;
-      padding: 2.5rem 3rem 5rem;
-      width: 100%;
-    }
-
-    .hero {
-      padding-bottom: 2rem;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 2.5rem;
-    }
-
-    .hero h1 {
-      font-size: 2.4rem;
-      line-height: 1.15;
-      margin: 0 0 0.75rem;
-      letter-spacing: -0.02em;
-    }
-
-    .hero p {
-      font-size: 1.08rem;
-      color: var(--text-muted);
-      margin: 0 0 1.25rem;
-      max-width: 68ch;
-    }
-
-    .cta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      align-items: center;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      padding: 0.55rem 1rem;
-      border-radius: 8px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      border: 1px solid var(--border);
-      background: var(--bg-elevated);
-      color: var(--text);
-    }
-
-    .btn.primary {
-      background: var(--accent);
-      color: #0b0e14;
-      border-color: transparent;
-    }
-
-    .btn:hover { opacity: 0.92; text-decoration: none; }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 0.9rem;
-      margin: 1.25rem 0 2rem;
-    }
-
-    .card {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 1rem 1.1rem;
-    }
-
-    .card h3 {
-      margin: 0 0 0.35rem;
-      font-size: 0.98rem;
-      color: var(--text);
-    }
-
-    .card p {
-      margin: 0;
-      font-size: 0.87rem;
-      color: var(--text-muted);
-    }
-
-    section {
-      margin-bottom: 3rem;
-      scroll-margin-top: 1.5rem;
-    }
-
-    h2 {
-      font-size: 1.5rem;
-      margin: 0 0 0.8rem;
-      padding-bottom: 0.4rem;
-      border-bottom: 1px solid var(--border);
-      letter-spacing: -0.01em;
-    }
-
-    h3 {
-      font-size: 1.1rem;
-      margin: 1.4rem 0 0.5rem;
-    }
-
-    code {
-      font-family: var(--mono);
-      font-size: 0.86em;
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      padding: 0.1rem 0.35rem;
-      border-radius: 5px;
-      color: #c8d3ff;
-    }
-
-    pre {
-      position: relative;
-      background: var(--bg-code);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 1rem 1.15rem;
-      overflow-x: auto;
-      margin: 0.75rem 0 1.25rem;
-    }
-
-    pre code {
-      background: transparent;
-      border: 0;
-      padding: 0;
-      font-size: 0.84rem;
-      line-height: 1.55;
-      color: #dbe4f3;
-    }
-
-    .copy-btn {
-      position: absolute;
-      top: 0.55rem;
-      right: 0.55rem;
-      background: var(--bg-elevated);
-      color: var(--text-muted);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 0.2rem 0.55rem;
-      font-size: 0.74rem;
-      cursor: pointer;
-    }
-
-    .copy-btn:hover { color: var(--text); border-color: var(--accent); }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 0.75rem 0 1.5rem;
-      font-size: 0.9rem;
-    }
-
-    th, td {
-      text-align: left;
-      padding: 0.6rem 0.75rem;
-      border-bottom: 1px solid var(--border);
-      vertical-align: top;
-    }
-
-    th {
-      color: var(--text-muted);
-      font-weight: 600;
-      font-size: 0.8rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-
-    .callout {
-      border-left: 3px solid var(--amber);
-      background: rgba(247, 185, 85, 0.08);
-      padding: 0.8rem 1rem;
-      border-radius: 0 var(--radius) var(--radius) 0;
-      margin: 1rem 0;
-      font-size: 0.92rem;
-    }
-
-    footer {
-      border-top: 1px solid var(--border);
-      padding-top: 1.5rem;
-      color: var(--text-muted);
-      font-size: 0.86rem;
-    }
-
-    @media (max-width: 820px) {
-      .layout { grid-template-columns: 1fr; }
-      aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
-      main { padding: 1.5rem 1.25rem 3.5rem; }
-    }
-  </style>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f766e'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff'%3ELK%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="layout">
-    <aside>
-      <div class="brand"><span class="brand-dot"></span>LumenKit</div>
-      <div class="badge">v0.1.0 &middot; MIT &middot; TypeScript</div>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <!-- Sticky Top Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button
+        type="button"
+        id="drawer-open"
+        class="icon-btn menu-btn"
+        aria-label="Open navigation menu"
+        aria-expanded="false"
+        aria-controls="mobile-drawer"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <line x1="4" y1="12" x2="20" y2="12" />
+          <line x1="4" y1="17" x2="20" y2="17" />
+        </svg>
+      </button>
+
+      <a class="brand-link" href="#overview">
+        <span class="brand-mark" aria-hidden="true">LK</span>
+        <span>LumenKit</span>
+      </a>
+      <span class="version-tag">v0.1.0</span>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" id="search-open" class="icon-btn search-trigger" aria-label="Search documentation">
+        <span style="display:inline-flex;align-items:center;gap:0.4rem;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.65" y2="16.65" />
+          </svg>
+          <span class="search-trigger-label">Search docs…</span>
+        </span>
+        <span class="kbd" aria-hidden="true">/</span>
+      </button>
+
+      <button type="button" id="theme-toggle" class="icon-btn theme-toggle" aria-label="Toggle color theme">
+        <span class="icon-sun" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </span>
+        <span class="icon-moon" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </span>
+      </button>
+
+      <a class="icon-btn" href="https://github.com/watispro1/LumenKit" target="_blank" rel="noreferrer" aria-label="LumenKit on GitHub">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2z" />
+        </svg>
+        <span class="github-label">GitHub</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- Mobile Swipeable Navigation Drawer (<dialog>) -->
+  <dialog class="Drawer" id="mobile-drawer" aria-label="Documentation navigation">
+    <div class="Drawer-scroller">
+      <div class="Drawer-sheet">
+        <div class="Drawer-header">
+          <span class="brand-link">
+            <span class="brand-mark" aria-hidden="true">LK</span>
+            <span>LumenKit</span>
+          </span>
+          <button type="button" id="drawer-close" class="icon-btn" aria-label="Close navigation menu" autofocus>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <nav class="Drawer-nav" aria-label="Mobile documentation sections">
+          <div class="nav-group">
+            <p class="nav-group-title">Getting Started</p>
+            <ul class="nav-list">
+              <li><a class="nav-link" href="#overview">Overview</a></li>
+              <li><a class="nav-link" href="#quickstart">Quick Start</a></li>
+              <li><a class="nav-link" href="#why-lumenkit">Why LumenKit</a></li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Core Architecture</p>
+            <ul class="nav-list">
+              <li><a class="nav-link" href="#lifecycle">Lifecycle &amp; Isolation</a></li>
+              <li><a class="nav-link" href="#commands">Commands &amp; Autocomplete</a></li>
+              <li><a class="nav-link" href="#customid">Typed customId Codecs</a></li>
+              <li><a class="nav-link" href="#guards">Guards &amp; Middleware</a></li>
+              <li><a class="nav-link" href="#config-stores">Config &amp; Durable Stores</a></li>
+              <li><a class="nav-link" href="#deployment">Command Deployment</a></li>
+            </ul>
+          </div>
+          <div class="nav-group">
+            <p class="nav-group-title">Ecosystem &amp; Reference</p>
+            <ul class="nav-list">
+              <li><a class="nav-link" href="#adapters">Host Adapters</a></li>
+              <li><a class="nav-link" href="#testing">Offline Testing</a></li>
+              <li><a class="nav-link" href="#cli">CLI &amp; Hot Reload</a></li>
+              <li><a class="nav-link" href="#api">API Reference</a></li>
+            </ul>
+          </div>
+        </nav>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Quick Search Modal -->
+  <dialog class="search-dialog" id="search-dialog" aria-label="Search documentation">
+    <div class="search-dialog-head">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <line x1="20" y1="20" x2="16.65" y2="16.65" />
+      </svg>
+      <input
+        id="search-input"
+        class="search-input"
+        type="search"
+        placeholder="Search sections, guards, stores…"
+        autocomplete="off"
+      />
+      <button type="button" id="search-close" class="icon-btn" aria-label="Close search">Esc</button>
+    </div>
+    <ul id="search-results" class="search-results"></ul>
+  </dialog>
+
+  <!-- Main 3-Column Shell -->
+  <div class="shell">
+    <!-- Desktop Left Sidebar -->
+    <aside class="desktop-sidebar" aria-label="Documentation navigation">
       <nav>
-        <h4>Getting Started</h4>
-        <a href="#overview">Overview</a>
-        <a href="#quickstart">Quick Start</a>
-        <a href="#why-lumenkit">Why LumenKit</a>
-
-        <h4>Core Concepts</h4>
-        <a href="#lifecycle">Lifecycle &amp; Isolation</a>
-        <a href="#guards">Guards &amp; Middleware</a>
-        <a href="#config-stores">Config &amp; Durable Stores</a>
-        <a href="#customid">Typed customId Codecs</a>
-        <a href="#deployment">Command Deployment</a>
-
-        <h4>Ecosystem</h4>
-        <a href="#adapters">Host Adapters</a>
-        <a href="#testing">Offline Testing</a>
-        <a href="#cli">CLI &amp; Hot Reload</a>
-        <a href="#api">API Reference</a>
+        <div class="nav-group">
+          <p class="nav-group-title">Getting Started</p>
+          <ul class="nav-list">
+            <li><a class="nav-link" href="#overview">Overview</a></li>
+            <li><a class="nav-link" href="#quickstart">Quick Start</a></li>
+            <li><a class="nav-link" href="#why-lumenkit">Why LumenKit</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <p class="nav-group-title">Core Architecture</p>
+          <ul class="nav-list">
+            <li><a class="nav-link" href="#lifecycle">Lifecycle &amp; Isolation</a></li>
+            <li><a class="nav-link" href="#commands">Commands &amp; Autocomplete</a></li>
+            <li><a class="nav-link" href="#customid">Typed customId Codecs</a></li>
+            <li><a class="nav-link" href="#guards">Guards &amp; Middleware</a></li>
+            <li><a class="nav-link" href="#config-stores">Config &amp; Durable Stores</a></li>
+            <li><a class="nav-link" href="#deployment">Command Deployment</a></li>
+          </ul>
+        </div>
+        <div class="nav-group">
+          <p class="nav-group-title">Ecosystem &amp; Reference</p>
+          <ul class="nav-list">
+            <li><a class="nav-link" href="#adapters">Host Adapters</a></li>
+            <li><a class="nav-link" href="#testing">Offline Testing</a></li>
+            <li><a class="nav-link" href="#cli">CLI &amp; Hot Reload</a></li>
+            <li><a class="nav-link" href="#api">API Reference</a></li>
+          </ul>
+        </div>
       </nav>
     </aside>
 
-    <main>
-      <header class="hero" id="overview">
-        <h1>Drop-in, type-safe plugins for <code>discord.js</code> v14.</h1>
-        <p>
-          Build isolated, strongly typed Discord plugins once and register them into vanilla
-          <code>discord.js</code>, Sapphire, discordx, Necord, or custom bots—with zero runtime
-          dependencies and zero side-effects on import.
-        </p>
-        <div class="cta-row">
-          <a class="btn primary" href="#quickstart">Get Started</a>
-          <a class="btn" href="https://github.com/watispro1/LumenKit" target="_blank" rel="noreferrer">GitHub Repository</a>
-          <code>npm install lumenkit discord.js</code>
-        </div>
-        <div class="callout">
-          <strong>Status: v0.1</strong> — Early release. The core architecture is tested and usable,
-          and minor API refinements may occur before 1.0.
-        </div>
-      </header>
+    <!-- Main Editorial Content -->
+    <main id="main-content">
+      <div class="content-column">
+        <header class="hero" id="overview" data-keywords="install intro overview discord.js plugin typescript">
+          <p class="hero-eyebrow">TypeScript-First Discord.js Plugin System</p>
+          <h1>Drop-in, isolated plugins for any <code>discord.js</code> v14 bot.</h1>
+          <p class="hero-lead">
+            Author strongly typed plugins once with <code>definePlugin</code> and register them cleanly
+            into vanilla <code>discord.js</code>, Sapphire, discordx, Necord, or custom hosts—with zero
+            runtime dependencies and zero side-effects on import.
+          </p>
 
-      <div class="grid">
-        <div class="card">
-          <h3>Strict TypeScript</h3>
-          <p>Zero <code>any</code>. Full inference for config schemas, commands, events, and typed <code>customId</code> params.</p>
-        </div>
-        <div class="card">
-          <h3>Error Boundaries</h3>
-          <p>Every lifecycle hook, command, autocomplete, component, and guard runs inside an isolated boundary.</p>
-        </div>
-        <div class="card">
-          <h3>Host Neutral</h3>
-          <p>Works with vanilla <code>discord.js</code>, Sapphire, discordx, and Necord via zero-dependency adapters.</p>
-        </div>
-        <div class="card">
-          <h3>Offline Testing</h3>
-          <p>Built-in <code>lumenkit/testing</code> mocks let you unit-test plugins in milliseconds without a Discord token.</p>
-        </div>
-      </div>
+          <div class="cta-row">
+            <a class="btn primary" href="#quickstart">Get Started</a>
+            <a class="btn" href="#api">API Reference</a>
+            <a class="btn" href="https://github.com/watispro1/LumenKit/tree/main/examples" target="_blank" rel="noreferrer">View Examples</a>
+          </div>
 
-      <section id="quickstart">
-        <h2>Quick Start</h2>
-        <p>Scaffold a new plugin with the built-in CLI or author one directly with <code>definePlugin</code>:</p>
-        <pre><code>npx lumenkit create-plugin welcome --dir ./src/plugins</code></pre>
+          <div class="install-bar">
+            <code id="install-cmd" class="install-cmd">npm install lumenkit discord.js</code>
+            <button type="button" class="copy-btn" data-copy-target="install-cmd">Copy</button>
+          </div>
 
-        <pre><code>import { Client, GatewayIntentBits } from 'discord.js';
-import {
-  CachedConfigStore,
-  JsonFileConfigStore,
+          <div class="status-note">
+            <strong>Status: v0.1 — Early Release.</strong> The core architecture is tested and usable
+            in real bots; minor API refinements may happen before 1.0. Requires Node.js 20+ and
+            <code>discord.js</code> ^14.16.0.
+          </div>
+        </header>
+
+        <div class="feature-grid-wrap">
+          <div class="feature-grid">
+            <article class="feature-card">
+              <h3>Strict TypeScript Inference</h3>
+              <p>Zero <code>any</code>. Config schemas, slash/prefix/context commands, events, and <code>customId</code> params infer automatically.</p>
+            </article>
+            <article class="feature-card">
+              <h3>Isolated Error Boundaries</h3>
+              <p>Every lifecycle hook, command, autocomplete, component, and guard runs inside a per-plugin error boundary.</p>
+            </article>
+            <article class="feature-card">
+              <h3>Durable Per-Guild Config</h3>
+              <p>Schema validation with defaults, atomic <code>JsonFileConfigStore</code> with migrations, and TTL <code>CachedConfigStore</code>.</p>
+            </article>
+            <article class="feature-card">
+              <h3>Offline Testing Harness</h3>
+              <p>Built-in <code>lumenkit/testing</code> mocks cover slash, autocomplete, context menus, buttons, modals, and prefix commands.</p>
+            </article>
+          </div>
+        </div>
+
+        <!-- Quick Start -->
+        <section class="doc-section" id="quickstart" data-keywords="definePlugin createLumen setup install scaffold">
+          <h2>Quick Start</h2>
+          <p>
+            Scaffold a typed plugin and matching Vitest test file in seconds with the built-in CLI,
+            or write a plugin module directly with <code>definePlugin</code>:
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Terminal</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code>npx lumenkit create-plugin welcome --dir ./src/plugins</code></pre>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>src/plugins/hello.plugin.ts</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code><span class="tok-kw">import</span> {
   cooldown,
   createCustomIdCodec,
-  createLumen,
   defineComponent,
   definePlugin,
-  deployCommands,
   guildOnly,
-} from 'lumenkit';
+} <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
 
-const waveId = createCustomIdCodec('hello/wave', { count: 'number' });
+<span class="tok-kw">const</span> waveId = createCustomIdCodec(<span class="tok-str">'hello/wave'</span>, { count: <span class="tok-str">'number'</span> });
 
-export const helloPlugin = definePlugin({
-  name: 'hello',
-  version: '1.0.0',
+<span class="tok-kw">export const</span> helloPlugin = definePlugin({
+  name: <span class="tok-str">'hello'</span>,
+  version: <span class="tok-str">'1.0.0'</span>,
   config: {
-    greeting: { type: 'string', default: 'Hello' },
+    greeting: { type: <span class="tok-str">'string'</span>, default: <span class="tok-str">'Hello'</span> },
   },
   guards: [guildOnly()],
   commands: [
     {
-      kind: 'slash',
-      name: 'hello',
-      description: 'Greet the user',
-      guards: [cooldown({ durationMs: 3_000 })],
-      async execute({ interaction, plugin }) {
-        const cfg = interaction.guildId
-          ? await plugin.getGuildConfig(interaction.guildId)
+      kind: <span class="tok-str">'slash'</span>,
+      name: <span class="tok-str">'hello'</span>,
+      description: <span class="tok-str">'Greet the user'</span>,
+      guards: [cooldown({ durationMs: <span class="tok-num">3_000</span> })],
+      <span class="tok-kw">async</span> execute({ interaction, plugin }) {
+        <span class="tok-kw">const</span> cfg = interaction.guildId
+          ? <span class="tok-kw">await</span> plugin.getGuildConfig(interaction.guildId)
           : plugin.config;
-        await interaction.reply(`${cfg.greeting}, ${interaction.user.username}!`);
+        <span class="tok-kw">await</span> interaction.reply(<span class="tok-str">`${cfg.greeting}, ${interaction.user.username}!`</span>);
       },
     },
   ],
   components: [
     defineComponent({
-      kind: 'button',
+      kind: <span class="tok-str">'button'</span>,
       customId: waveId,
-      async execute({ interaction, params }) {
-        await interaction.reply({ content: `Wave #${params.count}!`, ephemeral: true });
+      <span class="tok-kw">async</span> execute({ interaction, params }) {
+        <span class="tok-kw">await</span> interaction.reply({ content: <span class="tok-str">`Wave #${params.count}!`</span>, ephemeral: <span class="tok-kw">true</span> });
       },
     }),
   ],
-});
+});</code></pre>
+          </div>
+        </section>
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-const lumen = createLumen(client, {
-  prefix: '!',
-  allowMentionPrefix: true,
-  configStore: new CachedConfigStore({
-    store: new JsonFileConfigStore({ filePath: './data/config.json' }),
-    ttlMs: 60_000,
+        <!-- Why LumenKit -->
+        <section class="doc-section" id="why-lumenkit" data-keywords="compare sapphire discordx necord framework positioning">
+          <h2>Why LumenKit?</h2>
+          <p>
+            LumenKit is <strong>not</strong> a replacement for full frameworks like Sapphire, discordx,
+            or Necord. It is a lightweight, host-neutral plugin contract built for feature isolation
+            and cross-bot portability.
+          </p>
+          <div class="table-wrap" role="region" tabindex="0" aria-label="Comparison between LumenKit and full bot frameworks">
+            <table>
+              <thead>
+                <tr>
+                  <th>Use Case</th>
+                  <th>Best Fit</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Publish reusable moderation, ticket, or economy plugins for any <code>discord.js</code> bot</td>
+                  <td><strong>LumenKit</strong></td>
+                </tr>
+                <tr>
+                  <td>Isolate feature modules inside an existing vanilla or framework bot without rewriting core code</td>
+                  <td><strong>LumenKit</strong></td>
+                </tr>
+                <tr>
+                  <td>Full-framework DI container, class decorators, and built-in piece stores</td>
+                  <td>Sapphire / discordx / Necord</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Lifecycle -->
+        <section class="doc-section" id="lifecycle" data-keywords="onLoad onReady onUnload onError error boundary isolation">
+          <h2>Lifecycle &amp; Error Boundaries</h2>
+          <p>
+            Importing a plugin has <strong>zero side-effects</strong>. Nothing binds to your Discord
+            client until you call <code>manager.attach()</code> and <code>manager.register(plugin)</code>.
+          </p>
+
+          <div class="phase-strip">
+            <div class="phase-step">
+              <span class="phase-num">01</span>
+              <strong>onLoad(ctx)</strong>
+              <span>Runs right after config validation &amp; handler binding.</span>
+            </div>
+            <div class="phase-step">
+              <span class="phase-num">02</span>
+              <strong>onReady(ctx)</strong>
+              <span>Fires once on client <code>ready</code> (or immediately if ready).</span>
+            </div>
+            <div class="phase-step">
+              <span class="phase-num">03</span>
+              <strong>onUnload(ctx)</strong>
+              <span>Runs on <code>unregister()</code>, <code>reload()</code>, or <code>detach()</code>.</span>
+            </div>
+            <div class="phase-step">
+              <span class="phase-num">04</span>
+              <strong>onError(err, info)</strong>
+              <span>Catches failures across all 8 execution phases in isolation.</span>
+            </div>
+          </div>
+
+          <p>
+            Every error boundary reports the exact <code>PluginErrorContext</code>:
+            <code>pluginName</code>, <code>phase</code> (<code>load</code>, <code>ready</code>,
+            <code>unload</code>, <code>command</code>, <code>autocomplete</code>, <code>event</code>,
+            <code>component</code>, or <code>guard</code>), and optional <code>target</code>.
+          </p>
+        </section>
+
+        <!-- Commands & Autocomplete -->
+        <section class="doc-section" id="commands" data-keywords="slash prefix autocomplete context menu mention allowMentionPrefix">
+          <h2>Commands, Autocomplete &amp; Prefix</h2>
+          <p>
+            LumenKit supports four command kinds in one unified array: <code>slash</code> (with
+            first-class <code>autocomplete</code>), <code>user</code> context menus, <code>message</code>
+            context menus, and <code>prefix</code> commands (with aliases and optional
+            <code>allowMentionPrefix: true</code>).
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Autocomplete + Context Menu Example</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code>commands: [
+  {
+    kind: <span class="tok-str">'slash'</span>,
+    name: <span class="tok-str">'warn'</span>,
+    description: <span class="tok-str">'Warn a member'</span>,
+    <span class="tok-kw">async</span> autocomplete({ interaction }) {
+      <span class="tok-kw">const</span> query = interaction.options.getFocused().toLowerCase();
+      <span class="tok-kw">const</span> choices = [<span class="tok-str">'Spamming'</span>, <span class="tok-str">'Harassment'</span>, <span class="tok-str">'Off-topic'</span>]
+        .filter((r) =&gt; r.toLowerCase().includes(query))
+        .map((r) =&gt; ({ name: r, value: r }));
+      <span class="tok-kw">await</span> interaction.respond(choices);
+    },
+    <span class="tok-kw">async</span> execute({ interaction }) {
+      <span class="tok-kw">await</span> interaction.reply({ content: <span class="tok-str">'Warning issued.'</span>, ephemeral: <span class="tok-kw">true</span> });
+    },
+  },
+  {
+    kind: <span class="tok-str">'message'</span>,
+    name: <span class="tok-str">'Report Message'</span>,
+    <span class="tok-kw">async</span> execute({ interaction }) {
+      <span class="tok-kw">await</span> interaction.reply({ content: <span class="tok-str">`Reported ${interaction.targetId}`</span>, ephemeral: <span class="tok-kw">true</span> });
+    },
+  },
+]</code></pre>
+          </div>
+        </section>
+
+        <!-- CustomId Codecs -->
+        <section class="doc-section" id="customid" data-keywords="customId codec button select modal 100 character version">
+          <h2>Typed <code>customId</code> Codecs &amp; Components</h2>
+          <p>
+            <code>createCustomIdCodec(prefix, schema, { version })</code> serializes typed
+            <code>string</code>, <code>number</code>, and <code>boolean</code> parameters into
+            <code>lk:&lt;prefix&gt;:v&lt;version&gt;[:&lt;p1&gt;:...]</code>:
+          </p>
+          <ul>
+            <li><strong>Discord 100-char limit:</strong> <code>build()</code> throws immediately if the encoded string exceeds 100 characters.</li>
+            <li><strong>Version safety:</strong> Changing <code>version</code> cleanly rejects stale buttons/modals from older messages (<code>parse()</code> returns <code>null</code>).</li>
+            <li><strong>Safe encoding:</strong> Strings are URI-encoded so colons and slashes inside IDs never corrupt parsing.</li>
+          </ul>
+        </section>
+
+        <!-- Guards -->
+        <section class="doc-section" id="guards" data-keywords="guard precondition permission role channel cooldown rateLimit silent skipPluginGuards">
+          <h2>Guards &amp; Middleware</h2>
+          <p>
+            Guards evaluate sequentially and short-circuit on the first denial. Declare plugin-wide
+            defaults via <code>guards: [...]</code> on <code>definePlugin</code>, and opt out per
+            command or component with <code>skipPluginGuards: true</code>.
+          </p>
+
+          <div class="table-wrap" role="region" tabindex="0" aria-label="Built-in LumenKit guards">
+            <table>
+              <thead>
+                <tr>
+                  <th>Guard</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><code>guildOnly()</code></td><td>Denies execution in DMs.</td></tr>
+                <tr><td><code>nsfwOnly()</code></td><td>Requires an NSFW-marked channel.</td></tr>
+                <tr><td><code>ownerOnly()</code></td><td>Restricts to <code>LumenManagerOptions.ownerIds</code> (or override list).</td></tr>
+                <tr><td><code>requirePermissions(perms)</code></td><td>Checks invoking member permissions bitfield.</td></tr>
+                <tr><td><code>requireBotPermissions(perms)</code></td><td>Checks bot member permissions bitfield.</td></tr>
+                <tr><td><code>requireRole(ids, opts?)</code></td><td>Requires any or all specified role IDs (<code>mode: 'any' | 'all'</code>).</td></tr>
+                <tr><td><code>requireChannel(ids, opts?)</code></td><td>Restricts execution to allowed channel IDs.</td></tr>
+                <tr><td><code>cooldown({ durationMs, scope, store })</code></td><td>Per-user/guild/channel/global cooldown with optional shared <code>CooldownStore</code>.</td></tr>
+                <tr><td><code>rateLimit({ maxRequests, windowMs, store })</code></td><td>Sliding-window rate limiter with optional shared <code>RateLimitStore</code>.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p>
+            <strong>Reply deny vs silent deny:</strong> By default, a denied guard replies ephemerally
+            (or invokes <code>onGuardDenied</code>). Return <code>{ ok: false, reason, silent: true }</code>
+            to halt execution silently with no message sent.
+          </p>
+        </section>
+
+        <!-- Config & Durable Stores -->
+        <section class="doc-section" id="config-stores" data-keywords="config schema guild override MemoryConfigStore JsonFileConfigStore CachedConfigStore migration">
+          <h2>Config Schemas &amp; Durable Stores</h2>
+          <p>
+            Import durable stores from <code>lumenkit/stores</code> (or the root package). Wrap any
+            store in <code>CachedConfigStore</code> to avoid hitting disk or a database on every command.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>Durable Atomic JSON Store + TTL Cache</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code><span class="tok-kw">import</span> { CachedConfigStore, JsonFileConfigStore } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/stores'</span>;
+
+<span class="tok-kw">const</span> configStore = <span class="tok-kw">new</span> CachedConfigStore({
+  ttlMs: <span class="tok-num">60_000</span>,
+  maxEntries: <span class="tok-num">5_000</span>,
+  store: <span class="tok-kw">new</span> JsonFileConfigStore({
+    filePath: <span class="tok-str">'./data/guild-config.json'</span>,
+    schemaVersion: <span class="tok-num">2</span>,
+    migrate(_plugin, _guild, values, fromVersion) {
+      <span class="tok-kw">if</span> (fromVersion === <span class="tok-num">1</span>) {
+        <span class="tok-kw">return</span> { ...values, logChannelId: values.channel };
+      }
+      <span class="tok-kw">return</span> values;
+    },
   }),
-});
+});</code></pre>
+          </div>
+        </section>
 
-await lumen.register(helloPlugin);
-await deployCommands(lumen, {
+        <!-- Command Deployment -->
+        <section class="doc-section" id="deployment" data-keywords="deployCommands REST slash sync guild global">
+          <h2>Command Deployment</h2>
+          <p>
+            <code>deployCommands()</code> pushes <code>manager.getSlashCommandPayloads()</code> to
+            Discord's REST API using <code>discord.js</code>'s built-in rate-limit-aware <code>REST</code> client.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>deploy.ts</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code><span class="tok-kw">import</span> { deployCommands } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+
+<span class="tok-kw">await</span> deployCommands(lumen, {
   token: process.env.DISCORD_TOKEN!,
   applicationId: process.env.DISCORD_APP_ID!,
+  guildId: process.env.DEV_GUILD_ID, <span class="tok-com">// omit for global deployment</span>
 });</code></pre>
-      </section>
+          </div>
+        </section>
 
-      <section id="why-lumenkit">
-        <h2>Why LumenKit?</h2>
-        <p>
-          LumenKit focuses on <strong>drop-in, isolated feature plugins</strong> rather than replacing
-          full bot frameworks like Sapphire or discordx.
-        </p>
-        <table>
-          <thead>
-            <tr><th>Need</th><th>Best Fit</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>Publish reusable moderation, utility, or economy plugins for any bot</td><td><strong>LumenKit</strong></td></tr>
-            <tr><td>Isolate feature modules inside an existing vanilla or framework bot</td><td><strong>LumenKit</strong></td></tr>
-            <tr><td>Full-framework DI container, decorators, and built-in command stores</td><td>Sapphire / discordx / Necord</td></tr>
-          </tbody>
-        </table>
-      </section>
+        <!-- Host Adapters (Interactive Accessible Tabs) -->
+        <section class="doc-section" id="adapters" data-keywords="vanilla sapphire discordx necord nestjs custom host adapter">
+          <h2>Host Adapters (<code>lumenkit/adapters</code>)</h2>
+          <p>
+            All framework adapters are duck-typed with <strong>zero runtime imports</strong> of
+            Sapphire, discordx, or Necord—keeping <code>discord.js</code> as your only required peer.
+          </p>
 
-      <section id="lifecycle">
-        <h2>Lifecycle &amp; Error Boundaries</h2>
-        <p>Every plugin follows an explicit, predictable lifecycle with isolated failure handling:</p>
-        <table>
-          <thead>
-            <tr><th>Hook</th><th>When It Runs</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>onLoad(ctx)</code></td><td>Immediately after <code>manager.register(plugin)</code> validates config and binds handlers.</td></tr>
-            <tr><td><code>onReady(ctx)</code></td><td>Once when <code>client</code> emits <code>ready</code> (or immediately if already ready).</td></tr>
-            <tr><td><code>onUnload(ctx)</code></td><td>During <code>unregister(name)</code>, <code>reload(name, next)</code>, or <code>detach()</code>.</td></tr>
-            <tr><td><code>onError(err, info, ctx)</code></td><td>Whenever any phase (<code>load</code>, <code>ready</code>, <code>unload</code>, <code>command</code>, <code>autocomplete</code>, <code>event</code>, <code>component</code>, <code>guard</code>) throws.</td></tr>
-          </tbody>
-        </table>
-      </section>
+          <div class="tabs">
+            <div class="tablist" role="tablist" aria-label="Host framework integration examples">
+              <button type="button" role="tab" id="tab-vanilla" aria-selected="true">Vanilla discord.js</button>
+              <button type="button" role="tab" id="tab-sapphire" aria-selected="false">Sapphire</button>
+              <button type="button" role="tab" id="tab-discordx" aria-selected="false">discordx</button>
+              <button type="button" role="tab" id="tab-necord" aria-selected="false">Necord / NestJS</button>
+              <button type="button" role="tab" id="tab-custom" aria-selected="false">Custom Host</button>
+            </div>
 
-      <section id="guards">
-        <h2>Guards &amp; Middleware</h2>
-        <p>
-          Guards evaluate sequentially and short-circuit on the first denial. Built-ins include
-          <code>guildOnly</code>, <code>nsfwOnly</code>, <code>ownerOnly</code>, <code>requirePermissions</code>,
-          <code>requireBotPermissions</code>, <code>requireRole</code>, <code>requireChannel</code>,
-          <code>cooldown</code>, and sliding-window <code>rateLimit</code>.
-        </p>
-        <ul>
-          <li><strong>Reply deny vs silent deny:</strong> Return <code>{ ok: false, reason, silent: true }</code> to suppress automatic replies.</li>
-          <li><strong>Plugin-level defaults:</strong> Set <code>guards</code> on <code>definePlugin</code> and opt out per command/component via <code>skipPluginGuards: true</code>.</li>
-          <li><strong>Shared sharded state:</strong> Pass a custom <code>CooldownStore</code> or <code>RateLimitStore</code> (e.g. Redis) to <code>cooldown()</code> or <code>rateLimit()</code>.</li>
-        </ul>
-      </section>
+            <div class="tabpanels">
+              <div role="tabpanel" aria-labelledby="tab-vanilla">
+                <div class="tabpanel-inner">
+                  <div class="code-block">
+                    <div class="code-header"><span>vanilla.ts</span><button type="button" class="copy-btn">Copy</button></div>
+                    <pre><code><span class="tok-kw">import</span> { Client, GatewayIntentBits } <span class="tok-kw">from</span> <span class="tok-str">'discord.js'</span>;
+<span class="tok-kw">import</span> { createLumen } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+<span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
-      <section id="config-stores">
-        <h2>Config &amp; Durable Stores (<code>lumenkit/stores</code>)</h2>
-        <p>
-          Declare typed schemas (<code>string</code>, <code>number</code>, <code>boolean</code>,
-          <code>enum</code>, <code>array</code>) with defaults, bounds, and custom validators.
-          Per-guild overrides persist through any <code>ConfigStore</code>:
-        </p>
-        <table>
-          <thead>
-            <tr><th>Store</th><th>Use Case</th></tr>
-          </thead>
-          <tbody>
-            <tr><td><code>MemoryConfigStore</code></td><td>Default in-memory store for tests and quick demos.</td></tr>
-            <tr><td><code>JsonFileConfigStore</code></td><td>Zero-dependency atomic JSON file store with bulk <code>getAll</code>/<code>setMany</code> and <code>schemaVersion</code> + <code>migrate</code> hooks.</td></tr>
-            <tr><td><code>CachedConfigStore</code></td><td>TTL + bounded LRU cache wrapping any durable store (file, SQLite, Postgres, Redis, MongoDB).</td></tr>
-          </tbody>
-        </table>
-      </section>
+<span class="tok-kw">const</span> client = <span class="tok-kw">new</span> Client({ intents: [GatewayIntentBits.Guilds] });
+<span class="tok-kw">const</span> lumen = createLumen(client, { prefix: <span class="tok-str">'!'</span>, allowMentionPrefix: <span class="tok-kw">true</span> });
+<span class="tok-kw">await</span> lumen.register(helloPlugin);</code></pre>
+                  </div>
+                </div>
+              </div>
 
-      <section id="customid">
-        <h2>Typed <code>customId</code> Codecs</h2>
-        <p>
-          <code>createCustomIdCodec(prefix, schema, { version })</code> serializes parameters into
-          <code>lk:&lt;prefix&gt;:v&lt;version&gt;[:&lt;p1&gt;:...]</code>, automatically URI-encodes
-          strings, enforces Discord's 100-character limit, and returns <code>null</code> on version
-          or type mismatches.
-        </p>
-      </section>
+              <div role="tabpanel" aria-labelledby="tab-sapphire" hidden="until-found">
+                <div class="tabpanel-inner">
+                  <div class="code-block">
+                    <div class="code-header"><span>sapphire.ts</span><button type="button" class="copy-btn">Copy</button></div>
+                    <pre><code><span class="tok-kw">import</span> { createSapphirePlugin } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/adapters'</span>;
+<span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
-      <section id="deployment">
-        <h2>Command Deployment</h2>
-        <p>Deploy slash and context menu commands globally or per-guild using <code>deployCommands()</code>:</p>
-        <pre><code>import { deployCommands } from 'lumenkit';
+<span class="tok-kw">const</span> lumenSapphire = createSapphirePlugin([helloPlugin], { prefix: <span class="tok-str">'!'</span> });
+<span class="tok-kw">await</span> lumenSapphire.preLogin.call(sapphireClient);
+<span class="tok-kw">await</span> sapphireClient.login(process.env.DISCORD_TOKEN);
+<span class="tok-kw">await</span> lumenSapphire.postLogin.call(sapphireClient);</code></pre>
+                  </div>
+                </div>
+              </div>
 
-await deployCommands(lumen, {
-  token: process.env.DISCORD_TOKEN!,
-  applicationId: process.env.DISCORD_APP_ID!,
-  guildId: process.env.DEV_GUILD_ID, // optional: instant guild sync
-});</code></pre>
-      </section>
+              <div role="tabpanel" aria-labelledby="tab-discordx" hidden="until-found">
+                <div class="tabpanel-inner">
+                  <div class="code-block">
+                    <div class="code-header"><span>discordx.ts</span><button type="button" class="copy-btn">Copy</button></div>
+                    <pre><code><span class="tok-kw">import</span> { attachToDiscordx } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/adapters'</span>;
+<span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
-      <section id="adapters">
-        <h2>Host Adapters (<code>lumenkit/adapters</code>)</h2>
-        <pre><code>// Sapphire
-import { createSapphirePlugin } from 'lumenkit/adapters';
-const plugin = createSapphirePlugin([myPlugin], { prefix: '!' });
+<span class="tok-com">// Coexists with @Slash / @On decorators; non-LumenKit interactions fall through</span>
+<span class="tok-kw">await</span> attachToDiscordx(discordxClient, [helloPlugin], { prefix: <span class="tok-str">'!'</span> });</code></pre>
+                  </div>
+                </div>
+              </div>
 
-// discordx
-import { attachToDiscordx } from 'lumenkit/adapters';
-await attachToDiscordx(discordxClient, [myPlugin]);
+              <div role="tabpanel" aria-labelledby="tab-necord" hidden="until-found">
+                <div class="tabpanel-inner">
+                  <div class="code-block">
+                    <div class="code-header"><span>app.module.ts</span><button type="button" class="copy-btn">Copy</button></div>
+                    <pre><code><span class="tok-kw">import</span> { Module } <span class="tok-kw">from</span> <span class="tok-str">'@nestjs/common'</span>;
+<span class="tok-kw">import</span> { Client } <span class="tok-kw">from</span> <span class="tok-str">'discord.js'</span>;
+<span class="tok-kw">import</span> { createNecordProvider } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/adapters'</span>;
+<span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
-// Necord / NestJS (includes onModuleDestroy cleanup)
-import { Client } from 'discord.js';
-import { createNecordProvider } from 'lumenkit/adapters';
-const provider = createNecordProvider(Client, [myPlugin]);
+<span class="tok-com">// Participates in NestJS onModuleDestroy() for clean plugin shutdown</span>
+@Module({
+  providers: [createNecordProvider(Client, [helloPlugin], { prefix: <span class="tok-str">'!'</span> })],
+})
+<span class="tok-kw">export class</span> AppModule {}</code></pre>
+                  </div>
+                </div>
+              </div>
 
-// Vanilla or custom host
-import { registerPlugin } from 'lumenkit/adapters';
-await registerPlugin(clientOrHost, myPlugin);</code></pre>
-      </section>
+              <div role="tabpanel" aria-labelledby="tab-custom" hidden="until-found">
+                <div class="tabpanel-inner">
+                  <div class="code-block">
+                    <div class="code-header"><span>custom-host.ts</span><button type="button" class="copy-btn">Copy</button></div>
+                    <pre><code><span class="tok-kw">import</span> { LumenManager } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
 
-      <section id="testing">
-        <h2>Offline Testing (<code>lumenkit/testing</code>)</h2>
-        <p>
-          Unit-test slash commands, autocomplete, context menus, prefix commands, buttons, select menus,
-          and modals without connecting to Discord:
-        </p>
-        <pre><code>import { createLumen } from 'lumenkit';
-import {
-  createMockAutocompleteInteraction,
+<span class="tok-com">// Manual dispatch mode (without calling manager.attach())</span>
+<span class="tok-kw">const</span> manager = <span class="tok-kw">new</span> LumenManager(client, { prefix: <span class="tok-str">'!'</span> });
+<span class="tok-kw">await</span> manager.register(helloPlugin);
+
+client.on(<span class="tok-str">'interactionCreate'</span>, (i) =&gt; <span class="tok-kw">void</span> manager.handleInteraction(i));
+client.on(<span class="tok-str">'messageCreate'</span>, (m) =&gt; <span class="tok-kw">void</span> manager.handleMessage(m));</code></pre>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Offline Testing -->
+        <section class="doc-section" id="testing" data-keywords="vitest mock unit test offline createMockClient createMockSlashInteraction">
+          <h2>Offline Testing (<code>lumenkit/testing</code>)</h2>
+          <p>
+            Test commands, autocomplete, context menus, buttons, select menus, modals, guards, and
+            lifecycle hooks in milliseconds with zero network calls.
+          </p>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>hello.plugin.test.ts</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code><span class="tok-kw">import</span> { describe, expect, it } <span class="tok-kw">from</span> <span class="tok-str">'vitest'</span>;
+<span class="tok-kw">import</span> { createLumen } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+<span class="tok-kw">import</span> {
   createMockClient,
   createMockSlashInteraction,
   createSilentLogger,
-} from 'lumenkit/testing';
+} <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/testing'</span>;
+<span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
-const client = createMockClient({ ready: true });
-const lumen = createLumen(client, { logger: createSilentLogger() });
-await lumen.register(myPlugin);
+describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
+  it(<span class="tok-str">'replies with the configured greeting'</span>, <span class="tok-kw">async</span> () =&gt; {
+    <span class="tok-kw">const</span> client = createMockClient({ ready: <span class="tok-kw">true</span> });
+    <span class="tok-kw">const</span> lumen = createLumen(client, { logger: createSilentLogger() });
+    <span class="tok-kw">await</span> lumen.register(helloPlugin);
 
-const { interaction, replies } = createMockSlashInteraction('hello');
-await lumen.handleInteraction(interaction);</code></pre>
-      </section>
+    <span class="tok-kw">const</span> { interaction, replies } = createMockSlashInteraction(<span class="tok-str">'hello'</span>);
+    expect(<span class="tok-kw">await</span> lumen.handleInteraction(interaction)).toBe(<span class="tok-kw">true</span>);
+    expect(replies[<span class="tok-num">0</span>]?.payload).toBe(<span class="tok-str">'Hello, TestUser!'</span>);
+  });
+});</code></pre>
+          </div>
+        </section>
 
-      <section id="cli">
-        <h2>CLI &amp; Hot Reload</h2>
-        <pre><code>// Scaffold a typed plugin + Vitest test file:
-npx lumenkit create-plugin tickets --dir ./src/plugins
+        <!-- CLI & Hot Reload -->
+        <section class="doc-section" id="cli" data-keywords="cli npx create-plugin hot reload createHotReloader watchFile rollback">
+          <h2>CLI &amp; Dev-Mode Hot Reload</h2>
+          <p>
+            Use <code>createHotReloader()</code> during development to watch plugin modules and reload
+            them via cache-busted ESM imports—automatically rolling back to the previous version if a
+            reload fails validation or throws on registration.
+          </p>
 
-// Dev-mode file-watching hot reload with rollback on failure:
-import { createHotReloader } from 'lumenkit';
-const reloader = createHotReloader(lumen, {
-  onReload: (name) => console.log(`Reloaded ${name}`),
+          <div class="code-block">
+            <div class="code-header">
+              <span>dev.ts</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code><span class="tok-kw">import</span> { createHotReloader } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+
+<span class="tok-kw">const</span> reloader = createHotReloader(lumen, {
+  debounceMs: <span class="tok-num">150</span>,
+  onReload: (name, path) =&gt; console.log(<span class="tok-str">`Reloaded ${name} (${path})`</span>),
+  onError: (err, path) =&gt; console.error(<span class="tok-str">`Reload failed for ${path}:`</span>, err),
 });
-await reloader.watchFile('./src/plugins/tickets.plugin.ts');</code></pre>
-      </section>
 
-      <section id="api">
-        <h2>API Reference Summary</h2>
-        <table>
-          <thead>
-            <tr><th>Entrypoint</th><th>Key Exports</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>lumenkit</code></td>
-              <td><code>definePlugin</code>, <code>createLumen</code>, <code>LumenManager</code>, <code>deployCommands</code>, <code>createCustomIdCodec</code>, <code>createI18n</code>, <code>createHotReloader</code>, built-in guards, config helpers</td>
-            </tr>
-            <tr>
-              <td><code>lumenkit/stores</code></td>
-              <td><code>JsonFileConfigStore</code>, <code>CachedConfigStore</code></td>
-            </tr>
-            <tr>
-              <td><code>lumenkit/adapters</code></td>
-              <td><code>registerPlugin</code>, <code>getLumenManager</code>, <code>createSapphirePlugin</code>, <code>attachToDiscordx</code>, <code>createNecordProvider</code>, <code>LUMEN_MANAGER_TOKEN</code></td>
-            </tr>
-            <tr>
-              <td><code>lumenkit/testing</code></td>
-              <td><code>createMockClient</code>, <code>createMockSlashInteraction</code>, <code>createMockAutocompleteInteraction</code>, <code>createMockUserContextInteraction</code>, <code>createMockMessageContextInteraction</code>, <code>createMockButtonInteraction</code>, <code>createMockSelectInteraction</code>, <code>createMockModalInteraction</code>, <code>createMockMessage</code>, <code>createSilentLogger</code></td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
+<span class="tok-kw">await</span> reloader.watchFile(<span class="tok-str">'./src/plugins/hello.plugin.ts'</span>);</code></pre>
+          </div>
+        </section>
 
-      <footer>
-        LumenKit &middot; MIT License &middot;
-        <a href="https://github.com/watispro1/LumenKit" target="_blank" rel="noreferrer">GitHub</a> &middot;
-        <a href="https://github.com/watispro1/LumenKit/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a> &middot;
-        <a href="https://github.com/watispro1/LumenKit/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">Contributing</a>
-      </footer>
+        <!-- API Reference -->
+        <section class="doc-section" id="api" data-keywords="api reference exports PluginContext SlashCommandContext ComponentContext">
+          <h2>API Reference</h2>
+
+          <h3>Package Entrypoints</h3>
+          <div class="table-wrap" role="region" tabindex="0" aria-label="Package entrypoints and exports">
+            <table>
+              <thead>
+                <tr>
+                  <th>Entrypoint</th>
+                  <th>Key Exports</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>lumenkit</code></td>
+                  <td><code>definePlugin</code>, <code>createLumen</code>, <code>LumenManager</code>, <code>deployCommands</code>, <code>createCustomIdCodec</code>, <code>createI18n</code>, <code>createHotReloader</code>, guards, config helpers</td>
+                </tr>
+                <tr>
+                  <td><code>lumenkit/stores</code></td>
+                  <td><code>JsonFileConfigStore</code>, <code>CachedConfigStore</code></td>
+                </tr>
+                <tr>
+                  <td><code>lumenkit/adapters</code></td>
+                  <td><code>registerPlugin</code>, <code>getLumenManager</code>, <code>createSapphirePlugin</code>, <code>attachToDiscordx</code>, <code>createNecordProvider</code>, <code>LUMEN_MANAGER_TOKEN</code></td>
+                </tr>
+                <tr>
+                  <td><code>lumenkit/testing</code></td>
+                  <td><code>createMockClient</code>, <code>createMockSlashInteraction</code>, <code>createMockAutocompleteInteraction</code>, <code>createMockUserContextInteraction</code>, <code>createMockMessageContextInteraction</code>, <code>createMockButtonInteraction</code>, <code>createMockSelectInteraction</code>, <code>createMockModalInteraction</code>, <code>createMockMessage</code>, <code>createSilentLogger</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Context Object Shapes</h3>
+          <div class="table-wrap" role="region" tabindex="0" aria-label="Runtime context object shapes">
+            <table>
+              <thead>
+                <tr>
+                  <th>Context</th>
+                  <th>Properties</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>PluginContext&lt;TConfig&gt;</code></td>
+                  <td><code>pluginName</code>, <code>client</code>, <code>manager</code>, <code>config</code>, <code>getGuildConfig</code>, <code>setGuildConfig</code>, <code>resetGuildConfig</code>, <code>i18n</code>, <code>logger</code>, <code>shard</code>, <code>getService</code>, <code>registerService</code>, <code>emit</code></td>
+                </tr>
+                <tr>
+                  <td><code>SlashCommandContext&lt;TConfig&gt;</code></td>
+                  <td><code>interaction</code>, <code>plugin</code>, <code>t(key, params?)</code></td>
+                </tr>
+                <tr>
+                  <td><code>PrefixCommandContext&lt;TConfig&gt;</code></td>
+                  <td><code>message</code>, <code>args</code>, <code>invokedAs</code>, <code>prefix</code>, <code>plugin</code>, <code>t(key, params?)</code></td>
+                </tr>
+                <tr>
+                  <td><code>ComponentContext&lt;TKind, TParams, TConfig&gt;</code></td>
+                  <td><code>interaction</code>, <code>params</code>, <code>match?</code>, <code>plugin</code>, <code>t(key, params?)</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <footer class="site-footer">
+          <span>LumenKit &middot; MIT License</span>
+          <div class="footer-links">
+            <a href="https://github.com/watispro1/LumenKit" target="_blank" rel="noreferrer">GitHub</a>
+            <a href="https://github.com/watispro1/LumenKit/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">Changelog</a>
+            <a href="https://github.com/watispro1/LumenKit/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">Contributing</a>
+            <a href="https://github.com/watispro1/LumenKit/blob/main/SECURITY.md" target="_blank" rel="noreferrer">Security</a>
+          </div>
+        </footer>
+      </div>
     </main>
+
+    <!-- Desktop Right Table of Contents -->
+    <aside class="toc-rail" aria-label="On this page">
+      <p class="toc-title">On this page</p>
+      <ul class="toc-list">
+        <li><a class="toc-link" href="#overview">Overview</a></li>
+        <li><a class="toc-link" href="#quickstart">Quick Start</a></li>
+        <li><a class="toc-link" href="#why-lumenkit">Why LumenKit</a></li>
+        <li><a class="toc-link" href="#lifecycle">Lifecycle</a></li>
+        <li><a class="toc-link" href="#commands">Commands</a></li>
+        <li><a class="toc-link" href="#customid">customId Codecs</a></li>
+        <li><a class="toc-link" href="#guards">Guards</a></li>
+        <li><a class="toc-link" href="#config-stores">Config Stores</a></li>
+        <li><a class="toc-link" href="#deployment">Deployment</a></li>
+        <li><a class="toc-link" href="#adapters">Host Adapters</a></li>
+        <li><a class="toc-link" href="#testing">Offline Testing</a></li>
+        <li><a class="toc-link" href="#cli">CLI &amp; Hot Reload</a></li>
+        <li><a class="toc-link" href="#api">API Reference</a></li>
+      </ul>
+    </aside>
   </div>
 
-  <script>
-    document.querySelectorAll('pre').forEach((pre) => {
-      const btn = document.createElement('button');
-      btn.className = 'copy-btn';
-      btn.type = 'button';
-      btn.textContent = 'Copy';
-      btn.addEventListener('click', async () => {
-        const code = pre.querySelector('code')?.textContent ?? '';
-        try {
-          await navigator.clipboard.writeText(code);
-          btn.textContent = 'Copied';
-          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
-        } catch {
-          btn.textContent = 'Error';
-        }
-      });
-      pre.appendChild(btn);
-    });
-  </script>
+  <script src="./app.js" defer></script>
 </body>
 </html>
