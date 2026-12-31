@@ -1,0 +1,147 @@
+// Core plugin factory & helpers
+export {
+  defineCommand,
+  defineComponent,
+  defineCustomEvent,
+  defineEvent,
+  defineGuard,
+  defineMessageCommand,
+  definePlugin,
+  definePrefixCommand,
+  defineSlashCommand,
+  defineUserCommand,
+  isLumenPlugin,
+  type PluginConfigOf,
+} from './definePlugin.js';
+
+// Manager & lifecycle
+export { createLumen, LumenManager } from './manager.js';
+
+// Config system
+export {
+  ConfigValidationError,
+  MemoryConfigStore,
+  resolveConfig,
+  validatePartialConfig,
+} from './config.js';
+
+// Loaders
+export { CommandLoader, type CommandLoaderOptions } from './loaders/commands.js';
+export { ComponentLoader, type ComponentLoaderOptions } from './loaders/components.js';
+export { EventLoader, type EventLoaderOptions } from './loaders/events.js';
+
+// Guards / Preconditions
+export {
+  buildGuardContextFromInteraction,
+  buildGuardContextFromMessage,
+  composeGuards,
+  guildOnly,
+  nsfwOnly,
+  ownerOnly,
+  requireBotPermissions,
+  requirePermissions,
+  runGuards,
+} from './guards/permissions.js';
+export {
+  cooldown,
+  rateLimit,
+  type CooldownOptions,
+  type CooldownScope,
+  type RateLimitOptions,
+} from './guards/cooldown.js';
+
+// Utilities
+export {
+  buildCustomId,
+  createCustomIdCodec,
+  MAX_CUSTOM_ID_LENGTH,
+  parseCustomId,
+  type CreateCustomIdCodecOptions,
+} from './utils/customId.js';
+export {
+  createConsoleLogger,
+  createPluginContext,
+  getShardInfo,
+  runInErrorBoundary,
+  type CreatePluginContextParams,
+  type ErrorBoundaryOptions,
+} from './utils/context.js';
+export { createI18n } from './utils/i18n.js';
+
+// Dev-mode hot reload
+export {
+  createHotReloader,
+  type HotReloader,
+  type HotReloaderOptions,
+} from './hotReload.js';
+
+// Host adapters
+export {
+  attachToDiscordx,
+  createNecordProvider,
+  createSapphirePlugin,
+  getLumenManager,
+  LUMEN_MANAGER_TOKEN,
+  registerPlugin,
+  type DiscordxClientLike,
+  type LumenHostTarget,
+  type NecordProviderDescriptor,
+  type SapphireClientLike,
+  type SapphireLumenPluginDescriptor,
+} from './adapters/index.js';
+
+// Shared types & brand symbol
+export {
+  LUMEN_PLUGIN_SYMBOL,
+  type AnyComponentDefinition,
+  type ArrayConfigField,
+  type AutocompleteContext,
+  type BooleanConfigField,
+  type ClientEventDefinition,
+  type CommandDefinition,
+  type ComponentContext,
+  type ComponentDefinition,
+  type ComponentInteractionMap,
+  type ComponentKind,
+  type ComponentMatcher,
+  type ConfigField,
+  type ConfigSchema,
+  type ConfigStore,
+  type CustomEventDefinition,
+  type CustomIdCodec,
+  type CustomIdParamSchema,
+  type CustomIdParamType,
+  type EnumConfigField,
+  type EventDefinition,
+  type Guard,
+  type GuardContext,
+  type GuardResult,
+  type I18nTranslator,
+  type InferConfig,
+  type InferConfigFieldValue,
+  type InferCustomIdParams,
+  type InferPrimitive,
+  type LocaleDictionaries,
+  type LogLevel,
+  type LumenLogger,
+  type LumenManagerLike,
+  type LumenManagerOptions,
+  type LumenPlugin,
+  type LumenPluginOptions,
+  type MessageContextCommandContext,
+  type MessageContextCommandDefinition,
+  type NumberConfigField,
+  type PluginContext,
+  type PluginErrorContext,
+  type PrefixCommandContext,
+  type PrefixCommandDefinition,
+  type RegisterPluginOptions,
+  type ShardInfo,
+  type SlashCommandBuilderLike,
+  type SlashCommandContext,
+  type SlashCommandDefinition,
+  type StringConfigField,
+  type TranslationBundle,
+  type UserContextCommandContext,
+  type UserContextCommandDefinition,
+} from './types.js';

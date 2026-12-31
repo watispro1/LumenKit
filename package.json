@@ -1,0 +1,101 @@
+{
+  "name": "lumenkit",
+  "version": "0.1.0",
+  "description": "Drop-in, type-safe modular plugin system for discord.js bots",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./adapters": {
+      "import": {
+        "types": "./dist/adapters/index.d.ts",
+        "default": "./dist/adapters/index.mjs"
+      },
+      "require": {
+        "types": "./dist/adapters/index.d.cts",
+        "default": "./dist/adapters/index.cjs"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.mjs"
+      },
+      "require": {
+        "types": "./dist/testing.d.cts",
+        "default": "./dist/testing.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run typecheck && npm run test && npm run build"
+  },
+  "keywords": [
+    "discord",
+    "discord.js",
+    "plugin",
+    "plugins",
+    "bot",
+    "framework",
+    "typescript",
+    "lumenkit",
+    "sapphire",
+    "discordx",
+    "necord"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/watispro1/LumenKit.git"
+  },
+  "homepage": "https://github.com/watispro1/LumenKit#readme",
+  "bugs": {
+    "url": "https://github.com/watispro1/LumenKit/issues"
+  },
+  "peerDependencies": {
+    "discord.js": "^14.16.0"
+  },
+  "peerDependenciesMeta": {
+    "@sapphire/framework": {
+      "optional": true
+    },
+    "discordx": {
+      "optional": true
+    },
+    "necord": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "discord.js": "^14.18.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}
