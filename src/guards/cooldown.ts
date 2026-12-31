@@ -4,6 +4,26 @@ import type { Guard, GuardContext } from '../types.js';
 export type CooldownScope = 'user' | 'guild' | 'channel' | 'global';
 
 /**
+ * Pluggable persistence store for {@link cooldown} expirations (e.g. Redis for sharded bots).
+ */
+export interface CooldownStore {
+  /** Returns the expiration timestamp (ms since epoch) for `key`, or `undefined`. */
+  get(key: string): Promise<number | undefined> | number | undefined;
+  /** Sets the expiration timestamp (ms since epoch) for `key`. */
+  set(key: string, expiresAt: number): Promise<void> | void;
+}
+
+/**
+ * Pluggable persistence store for {@link rateLimit} sliding-window timestamps.
+ */
+export interface RateLimitStore {
+  /** Returns recorded request timestamps (ms since epoch) for `key`. */
+  get(key: string): Promise<readonly number[] | undefined> | readonly number[] | undefined;
+  /** Saves updated request timestamps for `key`. */
+  set(key: string, timestamps: readonly number[]): Promise<void> | void;
+}
+
+/**
  * Options for the {@link cooldown} guard.
  */
 export interface CooldownOptions {
@@ -15,6 +35,8 @@ export interface CooldownOptions {
   readonly bypassOwners?: boolean;
   /** Optional custom denial message formatter. */
   readonly message?: (retryAfterMs: number) => string;
+  /** Optional external store for sharing cooldown state across shards/processes. */
+  readonly store?: CooldownStore;
   /** Injectable clock function for deterministic unit testing (defaults to `Date.now`). */
   readonly now?: () => number;
 }
@@ -33,6 +55,8 @@ export interface RateLimitOptions {
   readonly bypassOwners?: boolean;
   /** Optional custom denial message formatter. */
   readonly message?: (retryAfterMs: number) => string;
+  /** Optional external store for sharing rate-limit state across shards/processes. */
+  readonly store?: RateLimitStore;
   /** Injectable clock function for deterministic unit testing (defaults to `Date.now`). */
   readonly now?: () => number;
 }
@@ -65,18 +89,30 @@ export function cooldown<TConfig extends Record<string, unknown> = Record<string
   const scope = options.scope ?? 'user';
   const bypassOwners = options.bypassOwners ?? false;
   const now = options.now ?? Date.now;
-  const expirations = new Map<string, number>();
+  const memoryMap = new Map<string, number>();
+  const store: CooldownStore = options.store ?? {
+    get: (k) => memoryMap.get(k),
+    set: (k, exp) => {
+      memoryMap.set(k, exp);
+      if (memoryMap.size > 1000) {
+        const current = now();
+        for (const [key, val] of memoryMap) {
+          if (val <= current) memoryMap.delete(key);
+        }
+      }
+    },
+  };
 
   return {
     name: `cooldown(${options.durationMs}ms/${scope})`,
-    check(ctx) {
+    async check(ctx) {
       if (bypassOwners && ctx.plugin.manager.ownerIds.includes(ctx.userId)) {
         return { ok: true };
       }
 
       const currentTime = now();
       const key = resolveBucketKey(ctx, scope);
-      const expiresAt = expirations.get(key);
+      const expiresAt = await store.get(key);
 
       if (expiresAt !== undefined && expiresAt > currentTime) {
         const retryAfterMs = expiresAt - currentTime;
@@ -93,15 +129,7 @@ export function cooldown<TConfig extends Record<string, unknown> = Record<string
         };
       }
 
-      expirations.set(key, currentTime + options.durationMs);
-
-      // Opportunistic cleanup to keep memory bounded
-      if (expirations.size > 1000) {
-        for (const [k, exp] of expirations) {
-          if (exp <= currentTime) expirations.delete(k);
-        }
-      }
-
+      await store.set(key, currentTime + options.durationMs);
       return { ok: true };
     },
   };
@@ -124,11 +152,25 @@ export function rateLimit<TConfig extends Record<string, unknown> = Record<strin
   const scope = options.scope ?? 'user';
   const bypassOwners = options.bypassOwners ?? false;
   const now = options.now ?? Date.now;
-  const buckets = new Map<string, number[]>();
+  const memoryMap = new Map<string, readonly number[]>();
+  const store: RateLimitStore = options.store ?? {
+    get: (k) => memoryMap.get(k),
+    set: (k, list) => {
+      memoryMap.set(k, list);
+      if (memoryMap.size > 1000) {
+        const cutoff = now() - options.windowMs;
+        for (const [key, val] of memoryMap) {
+          if (val.length === 0 || (val[val.length - 1] ?? 0) <= cutoff) {
+            memoryMap.delete(key);
+          }
+        }
+      }
+    },
+  };
 
   return {
     name: `rateLimit(${options.maxRequests}/${options.windowMs}ms/${scope})`,
-    check(ctx) {
+    async check(ctx) {
       if (bypassOwners && ctx.plugin.manager.ownerIds.includes(ctx.userId)) {
         return { ok: true };
       }
@@ -136,7 +178,8 @@ export function rateLimit<TConfig extends Record<string, unknown> = Record<strin
       const currentTime = now();
       const cutoff = currentTime - options.windowMs;
       const key = resolveBucketKey(ctx, scope);
-      const timestamps = (buckets.get(key) ?? []).filter((ts) => ts > cutoff);
+      const existing = (await store.get(key)) ?? [];
+      const timestamps = existing.filter((ts) => ts > cutoff);
 
       if (timestamps.length >= options.maxRequests) {
         const oldest = timestamps[0] ?? currentTime;
@@ -145,7 +188,7 @@ export function rateLimit<TConfig extends Record<string, unknown> = Record<strin
         const reason = options.message
           ? options.message(retryAfterMs)
           : `Rate limit exceeded. Try again in ${seconds}s.`;
-        buckets.set(key, timestamps);
+        await store.set(key, timestamps);
         return {
           ok: false,
           reason,
@@ -155,17 +198,7 @@ export function rateLimit<TConfig extends Record<string, unknown> = Record<strin
         };
       }
 
-      timestamps.push(currentTime);
-      buckets.set(key, timestamps);
-
-      if (buckets.size > 1000) {
-        for (const [k, list] of buckets) {
-          if (list.length === 0 || (list[list.length - 1] ?? 0) <= cutoff) {
-            buckets.delete(k);
-          }
-        }
-      }
-
+      await store.set(key, [...timestamps, currentTime]);
       return { ok: true };
     },
   };

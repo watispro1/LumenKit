@@ -1,11 +1,14 @@
 import { EventEmitter } from 'node:events';
 import {
   PermissionsBitField,
+  type ApplicationCommandOptionChoiceData,
+  type AutocompleteInteraction,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Client,
   type Interaction,
   type Message,
+  type MessageContextMenuCommandInteraction,
   type ModalSubmitInteraction,
   type PermissionResolvable,
   type StringSelectMenuInteraction,
@@ -35,6 +38,8 @@ export function createSilentLogger(): LumenLogger {
 export interface MockClientOptions {
   /** Whether `client.isReady()` initially returns `true` (defaults to `false`). */
   readonly ready?: boolean;
+  /** Optional bot user ID exposed as `client.user.id`. */
+  readonly botUserId?: string;
   /** Optional sharding info to simulate a sharded bot. */
   readonly shard?: { readonly ids: number[]; readonly count: number } | null;
 }
@@ -48,6 +53,7 @@ export function createMockClient(options: MockClientOptions = {}): Client & Even
   let readyState = options.ready ?? false;
 
   const mock = Object.assign(emitter, {
+    user: { id: options.botUserId ?? 'bot-0', username: 'LumenBot', bot: true },
     shard: options.shard ?? null,
     isReady: () => readyState,
     markReady: () => {
@@ -73,6 +79,7 @@ export interface MockInteractionBaseOptions {
   readonly channelId?: string | null;
   readonly isNsfw?: boolean;
   readonly locale?: string;
+  readonly memberRoleIds?: readonly string[];
   readonly memberPermissions?: PermissionResolvable;
   readonly botPermissions?: PermissionResolvable;
 }
@@ -93,6 +100,7 @@ function buildBaseInteraction(options: MockInteractionBaseOptions) {
       : new PermissionsBitField();
 
   const guildId = options.guildId === undefined ? 'guild-1' : options.guildId;
+  const roleIds = options.memberRoleIds ? [...options.memberRoleIds] : [];
 
   return {
     replies,
@@ -106,6 +114,12 @@ function buildBaseInteraction(options: MockInteractionBaseOptions) {
       channelId: options.channelId === undefined ? 'channel-1' : options.channelId,
       locale: options.locale ?? 'en-US',
       channel: { nsfw: options.isNsfw ?? false },
+      member: guildId
+        ? {
+            roles: roleIds,
+            permissions: memberPermBitfield,
+          }
+        : null,
       memberPermissions: guildId ? memberPermBitfield : null,
       guild: guildId
         ? {
@@ -255,6 +269,62 @@ export function createMockModalInteraction(
 }
 
 /**
+ * Creates a mock autocomplete interaction for offline tests.
+ */
+export function createMockAutocompleteInteraction(
+  commandName: string,
+  focusedName: string,
+  focusedValue: string,
+  options: MockInteractionBaseOptions = {},
+): {
+  readonly interaction: AutocompleteInteraction;
+  readonly responses: ReadonlyArray<readonly ApplicationCommandOptionChoiceData[]>;
+} {
+  const { base } = buildBaseInteraction(options);
+  const responses: Array<readonly ApplicationCommandOptionChoiceData[]> = [];
+
+  const interaction = {
+    ...base,
+    commandName,
+    isRepliable: () => false,
+    isAutocomplete: () => true,
+    options: {
+      getFocused: (getFull?: boolean) =>
+        getFull ? { name: focusedName, value: focusedValue, focused: true } : focusedValue,
+    },
+    async respond(choices: readonly ApplicationCommandOptionChoiceData[]) {
+      responses.push([...choices]);
+    },
+  };
+
+  return { interaction: interaction as unknown as AutocompleteInteraction, responses };
+}
+
+/**
+ * Creates a mock message context menu interaction for offline tests.
+ */
+export function createMockMessageContextInteraction(
+  commandName: string,
+  targetMessageContent: string,
+  options: MockInteractionBaseOptions & { readonly targetMessageId?: string } = {},
+): { readonly interaction: MessageContextMenuCommandInteraction; readonly replies: readonly RecordedReply[] } {
+  const { base, replies } = buildBaseInteraction(options);
+  const targetId = options.targetMessageId ?? 'msg-1';
+  const interaction = {
+    ...base,
+    commandName,
+    targetId,
+    targetMessage: {
+      id: targetId,
+      content: targetMessageContent,
+      author: { id: 'author-1', username: 'AuthorUser' },
+    },
+    isMessageContextMenuCommand: () => true,
+  };
+  return { interaction: interaction as unknown as MessageContextMenuCommandInteraction, replies };
+}
+
+/**
  * Creates a mock `Message` for testing prefix commands offline.
  */
 export function createMockMessage(
@@ -263,6 +333,7 @@ export function createMockMessage(
 ): { readonly message: Message; readonly replies: readonly unknown[] } {
   const replies: unknown[] = [];
   const guildId = options.guildId === undefined ? 'guild-1' : options.guildId;
+  const roleIds = options.memberRoleIds ? [...options.memberRoleIds] : [];
   const memberPermBitfield =
     options.memberPermissions !== undefined
       ? new PermissionsBitField(options.memberPermissions)
@@ -282,7 +353,7 @@ export function createMockMessage(
     guildId,
     channelId: options.channelId === undefined ? 'channel-1' : options.channelId,
     channel: { nsfw: options.isNsfw ?? false },
-    member: guildId ? { permissions: memberPermBitfield } : null,
+    member: guildId ? { roles: roleIds, permissions: memberPermBitfield } : null,
     guild: guildId
       ? {
           id: guildId,

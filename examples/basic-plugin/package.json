@@ -1,0 +1,17 @@
+{
+  "name": "lumenkit-basic-plugin-example",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx tsx bot.ts"
+  },
+  "dependencies": {
+    "discord.js": "^14.18.0",
+    "lumenkit": "^0.1.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.2"
+  }
+}

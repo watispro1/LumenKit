@@ -43,6 +43,10 @@ interface RegisteredCommandEntry<TDef extends CommandDefinition = CommandDefinit
  */
 export interface CommandLoaderOptions {
   readonly prefix: string | ((message: Message) => Promise<string | null> | string | null);
+  /** When true, mentioning the bot (`@BotName cmd`) also triggers prefix commands. */
+  readonly allowMentionPrefix?: boolean;
+  /** Optional getter returning the bot's user ID for mention-as-prefix matching. */
+  readonly getBotUserId?: () => string | undefined;
   readonly logger: LumenLogger;
   readonly onGuardDenied?: (
     result: Extract<GuardResult, { readonly ok: false }>,
@@ -243,16 +247,29 @@ export class CommandLoader {
   async handleMessage(message: Message): Promise<boolean> {
     if (message.author.bot) return false;
 
-    const prefix =
+    const configuredPrefix =
       typeof this.options.prefix === 'function'
         ? await this.options.prefix(message)
         : this.options.prefix;
 
-    if (!prefix || !message.content.startsWith(prefix)) {
+    let matchedPrefix: string | null = null;
+    if (configuredPrefix && message.content.startsWith(configuredPrefix)) {
+      matchedPrefix = configuredPrefix;
+    } else if (this.options.allowMentionPrefix) {
+      const botId = this.options.getBotUserId?.();
+      if (botId) {
+        const mentionMatch = new RegExp(`^<@!?${botId}>\\s*`).exec(message.content);
+        if (mentionMatch) {
+          matchedPrefix = mentionMatch[0];
+        }
+      }
+    }
+
+    if (!matchedPrefix) {
       return false;
     }
 
-    const body = message.content.slice(prefix.length).trim();
+    const body = message.content.slice(matchedPrefix.length).trim();
     if (body.length === 0) return false;
 
     const tokens = body.split(/\s+/);
@@ -266,7 +283,10 @@ export class CommandLoader {
 
     const args = tokens.slice(1);
     const guardCtx = buildGuardContextFromMessage(message, entry.pluginContext, entry.definition.name);
-    const allGuards = [...entry.pluginGuards, ...(entry.definition.guards ?? [])];
+    const allGuards = [
+      ...(entry.definition.skipPluginGuards ? [] : entry.pluginGuards),
+      ...(entry.definition.guards ?? []),
+    ];
 
     const guardRun = await runInErrorBoundary(() => runGuards(allGuards, guardCtx), {
       info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
@@ -288,7 +308,7 @@ export class CommandLoader {
           message,
           args,
           invokedAs,
-          prefix,
+          prefix: matchedPrefix,
           plugin: entry.pluginContext,
           t: (key, params) => entry.pluginContext.i18n.t(key, params, locale),
         }),
@@ -313,7 +333,10 @@ export class CommandLoader {
       entry.definition.name,
       'command',
     );
-    const allGuards = [...entry.pluginGuards, ...(entry.definition.guards ?? [])];
+    const allGuards = [
+      ...(entry.definition.skipPluginGuards ? [] : entry.pluginGuards),
+      ...(entry.definition.guards ?? []),
+    ];
 
     const guardRun = await runInErrorBoundary(() => runGuards(allGuards, guardCtx), {
       info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
@@ -374,7 +397,10 @@ export class CommandLoader {
       entry.definition.name,
       'command',
     );
-    const allGuards = [...entry.pluginGuards, ...(entry.definition.guards ?? [])];
+    const allGuards = [
+      ...(entry.definition.skipPluginGuards ? [] : entry.pluginGuards),
+      ...(entry.definition.guards ?? []),
+    ];
 
     const guardRun = await runInErrorBoundary(() => runGuards(allGuards, guardCtx), {
       info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
@@ -417,7 +443,10 @@ export class CommandLoader {
       entry.definition.name,
       'command',
     );
-    const allGuards = [...entry.pluginGuards, ...(entry.definition.guards ?? [])];
+    const allGuards = [
+      ...(entry.definition.skipPluginGuards ? [] : entry.pluginGuards),
+      ...(entry.definition.guards ?? []),
+    ];
 
     const guardRun = await runInErrorBoundary(() => runGuards(allGuards, guardCtx), {
       info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
@@ -454,6 +483,10 @@ export class CommandLoader {
     result: Extract<GuardResult, { readonly ok: false }>,
     ctx: GuardContext,
   ): Promise<void> {
+    if (result.silent) {
+      return;
+    }
+
     if (this.options.onGuardDenied) {
       await this.options.onGuardDenied(result, ctx);
       return;

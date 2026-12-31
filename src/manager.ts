@@ -79,6 +79,8 @@ export class LumenManager implements LumenManagerLike {
 
     this.commands = new CommandLoader({
       prefix: options.prefix ?? '!',
+      allowMentionPrefix: options.allowMentionPrefix ?? false,
+      getBotUserId: () => this.client.user?.id,
       logger: this.logger,
       onGuardDenied: options.onGuardDenied,
       onManagerError: this.onManagerError,

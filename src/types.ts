@@ -280,6 +280,8 @@ export type GuardResult =
       readonly retryAfterMs?: number;
       /** Hint for whether command/component replies should be ephemeral. */
       readonly ephemeral?: boolean;
+      /** When true, LumenKit suppresses the default denial reply (silent deny). */
+      readonly silent?: boolean;
     };
 
 /**
@@ -301,6 +303,8 @@ export interface GuardContext<TConfig extends Record<string, unknown> = Record<s
   readonly channelId: string | null;
   /** Whether the channel is marked NSFW. */
   readonly isNsfwChannel: boolean;
+  /** Role IDs held by the guild member (empty outside guilds). */
+  readonly memberRoleIds: readonly string[];
   /** Member permissions bitfield helper when in a guild. */
   readonly memberHasPermissions: (permissions: PermissionResolvable) => boolean;
   /** Bot member permissions bitfield helper when in a guild. */
@@ -371,6 +375,8 @@ export interface SlashCommandDefinition<TConfig extends Record<string, unknown> 
   readonly descriptionLocalizations?: LocalizationMap;
   /** Preconditions evaluated before `execute`. */
   readonly guards?: readonly Guard<TConfig>[];
+  /** When true, skips plugin-level default guards for this command. */
+  readonly skipPluginGuards?: boolean;
   /** Executes the slash command. */
   execute(ctx: SlashCommandContext<TConfig>): Promise<void> | void;
   /** Optional autocomplete handler for options with autocomplete enabled. */
@@ -390,6 +396,8 @@ export interface UserContextCommandDefinition<TConfig extends Record<string, unk
   readonly name: string;
   readonly nameLocalizations?: LocalizationMap;
   readonly guards?: readonly Guard<TConfig>[];
+  /** When true, skips plugin-level default guards for this command. */
+  readonly skipPluginGuards?: boolean;
   execute(ctx: UserContextCommandContext<TConfig>): Promise<void> | void;
 }
 
@@ -406,6 +414,8 @@ export interface MessageContextCommandDefinition<TConfig extends Record<string, 
   readonly name: string;
   readonly nameLocalizations?: LocalizationMap;
   readonly guards?: readonly Guard<TConfig>[];
+  /** When true, skips plugin-level default guards for this command. */
+  readonly skipPluginGuards?: boolean;
   execute(ctx: MessageContextCommandContext<TConfig>): Promise<void> | void;
 }
 
@@ -429,6 +439,8 @@ export interface PrefixCommandDefinition<TConfig extends Record<string, unknown>
   readonly description?: string;
   readonly aliases?: readonly string[];
   readonly guards?: readonly Guard<TConfig>[];
+  /** When true, skips plugin-level default guards for this command. */
+  readonly skipPluginGuards?: boolean;
   execute(ctx: PrefixCommandContext<TConfig>): Promise<void> | void;
 }
 
@@ -531,6 +543,8 @@ export interface ComponentDefinition<
   readonly name?: string;
   /** Preconditions evaluated before `execute`. */
   readonly guards?: readonly Guard<TConfig>[];
+  /** When true, skips plugin-level default guards for this component. */
+  readonly skipPluginGuards?: boolean;
   /** Executes when a matching component interaction arrives. */
   execute(ctx: ComponentContext<TKind, TParams, TConfig>): Promise<void> | void;
 }
@@ -659,6 +673,8 @@ export interface LumenPlugin<TSchema extends ConfigSchema = ConfigSchema> extend
 export interface LumenManagerOptions {
   /** Prefix (or async resolver) for text-based prefix commands. Defaults to `'!'`. */
   readonly prefix?: string | ((message: Message) => Promise<string | null> | string | null);
+  /** When true, mentioning the bot (`@BotName cmd`) also triggers prefix commands. Defaults to `false`. */
+  readonly allowMentionPrefix?: boolean;
   /** Bot owner Discord user IDs used by the `ownerOnly` guard. */
   readonly ownerIds?: readonly string[];
   /** Persistence store for per-guild config overrides. Defaults to in-memory store. */

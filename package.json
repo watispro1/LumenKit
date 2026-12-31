@@ -8,6 +8,9 @@
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "lumenkit": "./dist/cli.mjs"
+  },
   "exports": {
     ".": {
       "import": {
@@ -27,6 +30,16 @@
       "require": {
         "types": "./dist/adapters/index.d.cts",
         "default": "./dist/adapters/index.cjs"
+      }
+    },
+    "./stores": {
+      "import": {
+        "types": "./dist/stores/index.d.ts",
+        "default": "./dist/stores/index.mjs"
+      },
+      "require": {
+        "types": "./dist/stores/index.d.cts",
+        "default": "./dist/stores/index.cjs"
       }
     },
     "./testing": {

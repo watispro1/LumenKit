@@ -1,20 +1,33 @@
 # LumenKit
 
-**LumenKit** is a TypeScript-first, modular plugin system for `discord.js` v14 bots. Build drop-in, strongly typed plugins with commands, events, interactive components, guards, validated per-guild configuration, i18n, hot reload, and isolated error boundaries—registering cleanly into vanilla `discord.js`, Sapphire, discordx, Necord, or custom bot hosts.
+> **Status: v0.1 — Early Release (API may change before 1.0)**  
+> **Docs:** https://watispro1.github.io/LumenKit/
+
+**LumenKit** is a TypeScript-first, modular plugin system for `discord.js` v14 bots. Build drop-in, strongly typed plugins with commands, events, interactive components, guards, validated per-guild configuration, durable config stores, i18n, hot reload, and isolated error boundaries—registering cleanly into vanilla `discord.js`, Sapphire, discordx, Necord, or custom bot hosts.
+
+## Why LumenKit?
+
+LumenKit is **not** a replacement for full bot frameworks like Sapphire or discordx—it is a **drop-in plugin layer** with strong typing and failure isolation:
+
+| Scenario | Recommended Tool |
+|---|---|
+| Full-featured monorepo bot with DI, decorators, or built-in stores | Sapphire, discordx, or Necord |
+| Distributable, isolated feature plugins (moderation, tickets, economy) that work across *any* `discord.js` bot | **LumenKit** |
+| Adding modular plugins to an existing vanilla `discord.js` or framework bot without rewriting your core | **LumenKit** |
 
 ## Features
 
-- **Type-Safe `definePlugin` API** — Full TypeScript inference for config schemas, commands, events, components, guards, and lifecycle hooks (`strict: true`, zero `any`).
-- **Auto Registration** — Slash commands (with autocomplete), User & Message Context Menus, prefix commands with aliases, `ClientEvents` + custom plugin event bus, and buttons / select menus / modals.
+- **Type-Safe `definePlugin` API** — Full TypeScript inference (`strict: true`, zero `any`) for config schemas, commands, events, components, guards, and lifecycle hooks.
+- **Commands, Events & Components** — Slash commands (with `autocomplete`), User & Message Context Menus, prefix commands (with aliases and optional mention-as-prefix), `ClientEvents` + custom plugin event bus, and buttons / select menus / modals.
 - **Typed `customId` Codecs** — Versioned, Discord-safe (≤ 100 chars) parameter encoding and parsing via `createCustomIdCodec`.
-- **Middleware Guards** — Composable preconditions: `requirePermissions`, `requireBotPermissions`, `ownerOnly`, `guildOnly`, `nsfwOnly`, `cooldown`, and sliding-window `rateLimit`.
-- **Validated Config + Per-Guild Overrides** — Declarative schema with defaults, constraints, custom validators, and pluggable `ConfigStore`.
-- **Isolated Error Boundaries** — Plugin failures are caught per-phase (`load`, `ready`, `unload`, `command`, `component`, `event`, `guard`) without crashing the host bot.
+- **Middleware Guards** — Composable preconditions (`guildOnly`, `nsfwOnly`, `ownerOnly`, `requirePermissions`, `requireBotPermissions`, `requireRole`, `requireChannel`, `cooldown`, `rateLimit`) with silent deny, plugin-level defaults (`skipPluginGuards` opt-out), and injectable stores for sharded bots.
+- **Validated Config & Durable Stores** — Declarative schema with defaults, constraints, custom validators, per-guild overrides, plus `MemoryConfigStore`, atomic `JsonFileConfigStore` (with schema version migrations & bulk ops), and TTL `CachedConfigStore` (`lumenkit/stores`).
+- **Command Deployment Helper** — `deployCommands()` pushes `getSlashCommandPayloads()` globally or per-guild via Discord REST.
+- **Isolated Error Boundaries** — Plugin failures are caught per phase (`load`, `ready`, `unload`, `command`, `autocomplete`, `component`, `event`, `guard`) without crashing the host bot.
 - **i18n Ready** — Zero-dependency translator with `{{var}}` interpolation, fallback locales, and Discord `LocalizationMap` generation.
-- **Dev-Mode Hot Reload** — Watch plugin files with cache-busted ESM reloads and automatic rollback on failure.
-- **Sharding-Aware** — Exposes `ctx.shard` (`isSharded`, `shardIds`, `shardCount`, `shardIdForGuild`).
-- **Zero Side-Effects on Import** — Explicit attachment and registration only; dual ESM + CJS build; `discord.js` as the only peer dependency.
-- **Offline Unit Testing** — Built-in `lumenkit/testing` mocks to test plugins without a live Discord connection.
+- **Dev-Mode Hot Reload & CLI Scaffolder** — `createHotReloader()` with automatic rollback on failure, plus `npx lumenkit create-plugin <name>`.
+- **Zero Side-Effects & Zero Runtime Dependencies** — `discord.js` is the only required peer dependency. Dual ESM + CJS build.
+- **Offline Unit Testing** — Built-in `lumenkit/testing` mocks to test plugins with zero Discord connection.
 
 ## Installation
 
@@ -22,14 +35,23 @@
 npm install lumenkit discord.js
 ```
 
+Requires **Node.js ≥ 20** (22+ recommended) and **discord.js ≥ 14.16.0**.
+
 ## Quick Start
 
-### 1. Define a Plugin
+### 1. Scaffold or Define a Plugin
+
+```bash
+npx lumenkit create-plugin welcome --dir ./src/plugins
+```
+
+Or define one directly:
 
 ```ts
 import {
   cooldown,
   createCustomIdCodec,
+  defineComponent,
   definePlugin,
   guildOnly,
 } from 'lumenkit';
@@ -44,12 +66,13 @@ export const helloPlugin = definePlugin({
   config: {
     greeting: { type: 'string', default: 'Hello' },
   },
+  guards: [guildOnly()],
   commands: [
     {
       kind: 'slash',
       name: 'hello',
       description: 'Greet the user',
-      guards: [guildOnly(), cooldown({ durationMs: 3000 })],
+      guards: [cooldown({ durationMs: 3_000 })],
       async execute({ interaction, plugin }) {
         const cfg = interaction.guildId
           ? await plugin.getGuildConfig(interaction.guildId)
@@ -59,13 +82,13 @@ export const helloPlugin = definePlugin({
     },
   ],
   components: [
-    {
+    defineComponent({
       kind: 'button',
       customId: greetButton,
       async execute({ interaction, params }) {
         await interaction.reply({ content: `Wave #${params.count}!`, ephemeral: true });
       },
-    },
+    }),
   ],
   onLoad(ctx) {
     ctx.logger.info('Plugin loaded');
@@ -73,69 +96,94 @@ export const helloPlugin = definePlugin({
 });
 ```
 
-### 2. Register with Your Host Bot
-
-#### Vanilla `discord.js`
+### 2. Attach to Your Host & Deploy Commands
 
 ```ts
 import { Client, GatewayIntentBits } from 'discord.js';
-import { createLumen } from 'lumenkit';
+import {
+  CachedConfigStore,
+  JsonFileConfigStore,
+  createLumen,
+  deployCommands,
+} from 'lumenkit';
 import { helloPlugin } from './helloPlugin.js';
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
-const lumen = createLumen(client, { prefix: '!', ownerIds: ['123456789012345678'] });
+
+const configStore = new CachedConfigStore({
+  store: new JsonFileConfigStore({ filePath: './data/guild-config.json' }),
+  ttlMs: 60_000,
+});
+
+const lumen = createLumen(client, {
+  prefix: '!',
+  allowMentionPrefix: true,
+  ownerIds: ['123456789012345678'],
+  configStore,
+});
 
 await lumen.register(helloPlugin, { config: { greeting: 'Howdy' } });
 
-// Deploy slash & context menu commands via Discord REST:
-const commandPayloads = lumen.getSlashCommandPayloads();
+await deployCommands(lumen, {
+  token: process.env.DISCORD_TOKEN!,
+  applicationId: process.env.DISCORD_APP_ID!,
+  guildId: process.env.DEV_GUILD_ID, // omit for global deployment
+});
+
+await client.login(process.env.DISCORD_TOKEN);
 ```
 
-#### Sapphire (`@sapphire/framework`)
+## Core Guides
 
-```ts
-import { createSapphirePlugin } from 'lumenkit/adapters';
+### Plugin Lifecycle
+1. **`onLoad(ctx)`** — Runs immediately after registration succeeds and commands/events/components are bound.
+2. **`onReady(ctx)`** — Runs once when the Discord.js client emits `ready` (or immediately if `client.isReady()` is already `true`).
+3. **`onUnload(ctx)`** — Runs during `unregister(name)`, `reload(name, next)`, or `detach()`.
+4. **`onError(error, info, ctx)`** — Invoked when any phase (`load`, `ready`, `unload`, `command`, `autocomplete`, `event`, `component`, `guard`) throws, isolating failures to that plugin.
 
-const lumenSapphire = createSapphirePlugin([helloPlugin], { prefix: '!' });
-// Invoke lumenSapphire.preLogin.call(sapphireClient) before login
-// and lumenSapphire.postLogin.call(sapphireClient) after login.
-```
+### Guards & Silent vs Reply Denials
+Guards return `{ ok: true }` or `{ ok: false, reason, code?, retryAfterMs?, ephemeral?, silent? }`:
+- **Reply deny (default):** LumenKit replies ephemerally on interactions (or replies to prefix messages) unless `onGuardDenied` is customized.
+- **Silent deny (`silent: true`):** Execution stops without sending any reply (ideal for passive filters or prefix-only guards).
+- **Plugin-level default guards:** Declare `guards: [...]` on `definePlugin(...)` to protect every command/component; opt out individually with `skipPluginGuards: true`.
+- **Sharded cooldowns/rate limits:** Pass a custom `CooldownStore` or `RateLimitStore` (e.g., Redis) to `cooldown({ store })` / `rateLimit({ store })`.
 
-#### discordx
+### `customId` Codec Rules
+`createCustomIdCodec(prefix, schema, { version })` produces `lk:<prefix>:v<version>[:<p1>:<p2>...]`:
+- `prefix` must be non-empty and must not contain `:`.
+- `version` must be a positive integer (defaults to `1`); mismatched versions cleanly return `null` on `parse()`.
+- String values are URI-encoded; booleans serialize as `1`/`0`.
+- Throws immediately if the built ID exceeds Discord's **100-character** `customId` limit.
 
-```ts
-import { attachToDiscordx } from 'lumenkit/adapters';
+### Context Shapes
+- **`PluginContext<TConfig>`**: `pluginName`, `client`, `manager`, `config`, `getGuildConfig`, `setGuildConfig`, `resetGuildConfig`, `i18n`, `logger`, `shard`, `getService`, `registerService`, `emit`.
+- **`SlashCommandContext<TConfig>`**: `interaction`, `plugin`, `t(key, params?)`.
+- **`PrefixCommandContext<TConfig>`**: `message`, `args`, `invokedAs`, `prefix`, `plugin`, `t(key, params?)`.
+- **`ComponentContext<TKind, TParams, TConfig>`**: `interaction`, `params`, `match?`, `plugin`, `t(key, params?)`.
 
-await attachToDiscordx(discordxClient, [helloPlugin], { prefix: '!' });
-```
+## Host Adapters (`lumenkit/adapters`)
 
-#### Necord / NestJS
+- **Vanilla `discord.js`:** `createLumen(client, options)` or `registerPlugin(client, plugin)`
+- **Sapphire (`@sapphire/framework`):** `createSapphirePlugin([plugin], options)` (`preLogin` / `postLogin`)
+- **discordx:** `await attachToDiscordx(discordxClient, [plugin], options)`
+- **Necord / NestJS:** `createNecordProvider(Client, [plugin], options)` (includes `onModuleDestroy()` cleanup)
+- **Custom Host:** Call `manager.attach()`, `manager.register(plugin)`, or forward events directly to `manager.handleInteraction(i)` / `manager.handleMessage(m)`.
 
-```ts
-import { Client } from 'discord.js';
-import { createNecordProvider } from 'lumenkit/adapters';
+## Examples
 
-@Module({
-  providers: [createNecordProvider(Client, [helloPlugin], { prefix: '!' })],
-})
-export class AppModule {}
-```
+- [examples/basic-plugin](./examples/basic-plugin) — Starter greeting plugin with slash + prefix commands, typed button, i18n, and guards.
+- [examples/moderation-plugin](./examples/moderation-plugin) — Realistic moderation plugin with autocomplete, message context menu, typed modal, permission guards, and custom events.
 
-#### Custom Host (`registerPlugin`)
-
-```ts
-import { registerPlugin } from 'lumenkit/adapters';
-
-await registerPlugin(clientOrHost, helloPlugin);
-```
-
-## Offline Unit Testing
-
-Test plugins in Vitest/Jest with zero Discord network connections:
+## Offline Unit Testing (`lumenkit/testing`)
 
 ```ts
 import { createLumen } from 'lumenkit';
-import { createMockClient, createMockSlashInteraction, createSilentLogger } from 'lumenkit/testing';
+import {
+  createMockAutocompleteInteraction,
+  createMockClient,
+  createMockSlashInteraction,
+  createSilentLogger,
+} from 'lumenkit/testing';
 import { helloPlugin } from './helloPlugin.js';
 
 const client = createMockClient({ ready: true });
@@ -144,15 +192,15 @@ await lumen.register(helloPlugin);
 
 const { interaction, replies } = createMockSlashInteraction('hello');
 await lumen.handleInteraction(interaction);
-// replies[0].payload => "Hello, TestUser!"
 ```
 
 ## Scripts
 
 ```bash
-npm run typecheck   # Strict TypeScript check
-npm run test        # Run Vitest unit suite
-npm run build       # Dual ESM/CJS + .d.ts build via tsup
+npm run typecheck      # Strict TypeScript check
+npm test               # Run Vitest unit suite
+npm run build          # Dual ESM/CJS + .d.ts build via tsup
+npm run prepublishOnly # clean -> typecheck -> test -> build
 ```
 
 ## License

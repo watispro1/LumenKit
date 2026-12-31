@@ -139,7 +139,10 @@ export class ComponentLoader {
         targetName,
         'component',
       );
-      const allGuards = [...entry.pluginGuards, ...(entry.definition.guards ?? [])];
+      const allGuards = [
+        ...(entry.definition.skipPluginGuards ? [] : entry.pluginGuards),
+        ...(entry.definition.guards ?? []),
+      ];
 
       const guardRun = await runInErrorBoundary(() => runGuards(allGuards, guardCtx), {
         info: { pluginName: entry.pluginName, phase: 'guard', target: targetName },
@@ -181,6 +184,10 @@ export class ComponentLoader {
     result: Extract<GuardResult, { readonly ok: false }>,
     ctx: GuardContext,
   ): Promise<void> {
+    if (result.silent) {
+      return;
+    }
+
     if (this.options.onGuardDenied) {
       await this.options.onGuardDenied(result, ctx);
       return;

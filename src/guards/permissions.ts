@@ -142,6 +142,58 @@ export function requireBotPermissions<TConfig extends Record<string, unknown> = 
   };
 }
 
+/**
+ * Requires the invoking guild member to hold at least one (or all, when `mode: 'all'`)
+ * of the specified role IDs.
+ */
+export function requireRole<TConfig extends Record<string, unknown> = Record<string, unknown>>(
+  roleIds: string | readonly string[],
+  options?: { readonly mode?: 'any' | 'all'; readonly reason?: string; readonly silent?: boolean },
+): Guard<TConfig> {
+  const required = typeof roleIds === 'string' ? [roleIds] : roleIds;
+  const mode = options?.mode ?? 'any';
+  const reason = options?.reason ?? 'You do not have the required role to use this.';
+
+  return {
+    name: 'requireRole',
+    check(ctx) {
+      if (!ctx.guildId) {
+        return { ok: false, reason: 'This command requires a server context.', code: 'GUILD_ONLY', ephemeral: true, silent: options?.silent };
+      }
+      const matched =
+        mode === 'all'
+          ? required.every((id) => ctx.memberRoleIds.includes(id))
+          : required.some((id) => ctx.memberRoleIds.includes(id));
+
+      if (!matched) {
+        return { ok: false, reason, code: 'MISSING_ROLE', ephemeral: true, silent: options?.silent };
+      }
+      return { ok: true };
+    },
+  };
+}
+
+/**
+ * Restricts execution to one or more allowed channel IDs.
+ */
+export function requireChannel<TConfig extends Record<string, unknown> = Record<string, unknown>>(
+  channelIds: string | readonly string[],
+  options?: { readonly reason?: string; readonly silent?: boolean },
+): Guard<TConfig> {
+  const allowed = typeof channelIds === 'string' ? [channelIds] : channelIds;
+  const reason = options?.reason ?? 'This command cannot be used in this channel.';
+
+  return {
+    name: 'requireChannel',
+    check(ctx) {
+      if (!ctx.channelId || !allowed.includes(ctx.channelId)) {
+        return { ok: false, reason, code: 'INVALID_CHANNEL', ephemeral: true, silent: options?.silent };
+      }
+      return { ok: true };
+    },
+  };
+}
+
 type GuardableInteraction =
   | ChatInputCommandInteraction
   | UserContextMenuCommandInteraction
@@ -163,6 +215,23 @@ function hasNsfwFlag(channel: unknown): boolean {
   );
 }
 
+function extractRoleIds(member: unknown): readonly string[] {
+  if (typeof member !== 'object' || member === null || !('roles' in member)) {
+    return [];
+  }
+  const roles = (member as { roles?: unknown }).roles;
+  if (Array.isArray(roles)) {
+    return roles.filter((r): r is string => typeof r === 'string');
+  }
+  if (typeof roles === 'object' && roles !== null && 'cache' in roles) {
+    const cache = (roles as { cache?: unknown }).cache;
+    if (cache instanceof Map) {
+      return [...cache.keys()].filter((k): k is string => typeof k === 'string');
+    }
+  }
+  return [];
+}
+
 /**
  * Builds a normalized {@link GuardContext} from a Discord.js interaction.
  */
@@ -180,6 +249,7 @@ export function buildGuardContextFromInteraction<TConfig extends Record<string, 
     guildId: interaction.guildId,
     channelId: interaction.channelId,
     isNsfwChannel: hasNsfwFlag(interaction.channel),
+    memberRoleIds: extractRoleIds(interaction.member),
     memberHasPermissions(permissions) {
       if (!interaction.memberPermissions) return false;
       return interaction.memberPermissions.has(permissions);
@@ -209,6 +279,7 @@ export function buildGuardContextFromMessage<TConfig extends Record<string, unkn
     guildId: message.guildId,
     channelId: message.channelId,
     isNsfwChannel: hasNsfwFlag(message.channel),
+    memberRoleIds: extractRoleIds(message.member),
     memberHasPermissions(permissions) {
       if (!message.member) return false;
       return message.member.permissions.has(permissions);

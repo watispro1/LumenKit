@@ -17,13 +17,28 @@ export {
 // Manager & lifecycle
 export { createLumen, LumenManager } from './manager.js';
 
-// Config system
+// Config system & durable stores
 export {
   ConfigValidationError,
   MemoryConfigStore,
   resolveConfig,
   validatePartialConfig,
 } from './config.js';
+export {
+  CachedConfigStore,
+  JsonFileConfigStore,
+  type CachedConfigStoreOptions,
+  type ConfigMigrationFn,
+  type JsonFileConfigStoreOptions,
+} from './stores/index.js';
+
+// Command deployment helper
+export {
+  deployCommands,
+  type DeployCommandsOptions,
+  type DeployCommandsResult,
+  type RestClientLike,
+} from './deploy.js';
 
 // Loaders
 export { CommandLoader, type CommandLoaderOptions } from './loaders/commands.js';
@@ -39,7 +54,9 @@ export {
   nsfwOnly,
   ownerOnly,
   requireBotPermissions,
+  requireChannel,
   requirePermissions,
+  requireRole,
   runGuards,
 } from './guards/permissions.js';
 export {
@@ -47,7 +64,9 @@ export {
   rateLimit,
   type CooldownOptions,
   type CooldownScope,
+  type CooldownStore,
   type RateLimitOptions,
+  type RateLimitStore,
 } from './guards/cooldown.js';
 
 // Utilities

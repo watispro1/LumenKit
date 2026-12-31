@@ -163,7 +163,9 @@ export interface NecordProviderDescriptor {
 
 /**
  * Creates a NestJS / Necord factory provider that binds a {@link LumenManager}
- * to the injected Discord.js `Client` and registers the provided plugins.
+ * to the injected Discord.js `Client`, registers the provided plugins, and
+ * implements NestJS's `onModuleDestroy()` lifecycle hook so plugins unload
+ * cleanly on shutdown.
  *
  * @example
  * ```ts
@@ -184,12 +186,18 @@ export function createNecordProvider(
   return {
     provide: LUMEN_MANAGER_TOKEN,
     inject: [clientToken],
-    async useFactory(client: Client): Promise<LumenManager> {
+    async useFactory(client: Client): Promise<LumenManager & { onModuleDestroy(): Promise<void> }> {
       const manager = getLumenManager(client, options);
       for (const plugin of plugins) {
-        await manager.register(plugin);
+        if (!manager.hasPlugin(plugin.name)) {
+          await manager.register(plugin);
+        }
       }
-      return manager;
+      return Object.assign(manager, {
+        async onModuleDestroy(): Promise<void> {
+          await manager.detach();
+        },
+      });
     },
   };
 }
