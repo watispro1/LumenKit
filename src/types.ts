@@ -20,6 +20,7 @@ import type {
   UserContextMenuCommandInteraction,
   UserSelectMenuInteraction,
 } from 'discord.js';
+import type { PluginDisposer } from './utils/disposer.js';
 import type { ServiceToken } from './utils/services.js';
 
 // ---------------------------------------------------------------------------
@@ -567,12 +568,17 @@ export type AnyComponentDefinition<TConfig extends Record<string, unknown> = Rec
 // Plugin & Context
 // ---------------------------------------------------------------------------
 
+/**
+ * Explicit runtime lifecycle state of a plugin managed by `LumenManager`.
+ */
+export type PluginState = 'registering' | 'loaded' | 'ready' | 'failed' | 'unloading' | 'unloaded';
+
 /** Error context passed to `onError` hooks and error boundaries. */
 export interface PluginErrorContext {
   /** Name of the plugin where the error originated. */
   readonly pluginName: string;
   /** Lifecycle or execution phase where the error occurred. */
-  readonly phase: 'load' | 'ready' | 'unload' | 'command' | 'autocomplete' | 'event' | 'component' | 'guard';
+  readonly phase: 'load' | 'ready' | 'unload' | 'disposal' | 'command' | 'autocomplete' | 'event' | 'component' | 'guard';
   /** Optional target identifier (command name, event name, customId, etc.). */
   readonly target?: string;
 }
@@ -601,9 +607,11 @@ export interface PluginContext<TConfig extends Record<string, unknown> = Record<
   readonly logger: LumenLogger;
   /** Sharding metadata for the attached client. */
   readonly shard: ShardInfo;
+  /** Standardized LIFO resource disposal registry cleaned up automatically on unload. */
+  readonly disposer: PluginDisposer;
   /** Retrieves a shared service registered by any plugin or the host. */
   getService<TService>(key: string | ServiceToken<TService>): TService | undefined;
-  /** Registers a shared service under a string key or typed {@link ServiceToken}. */
+  /** Registers a plugin-owned shared service (automatically removed when the plugin unloads). */
   registerService<TService>(key: string | ServiceToken<TService>, service: TService): void;
   /** Emits a custom event on the LumenKit event bus. */
   emit(event: string, payload?: unknown): void;
@@ -616,7 +624,11 @@ export interface PluginInspection {
   readonly name: string;
   readonly version: string;
   readonly description?: string;
+  /** Explicit runtime lifecycle state (`'loaded'`, `'ready'`, `'failed'`, etc.). */
+  readonly state: PluginState;
   readonly ready: boolean;
+  /** Present when the plugin entered the `'failed'` state during initialization. */
+  readonly lastError?: unknown;
   readonly dependencies: Readonly<Record<string, string>>;
   readonly commands: {
     readonly slash: readonly string[];
@@ -635,6 +647,7 @@ export interface LumenManagerLike {
   readonly client: Client;
   readonly ownerIds: readonly string[];
   hasPlugin(name: string): boolean;
+  getPluginState(name: string): PluginState;
   listPlugins(): readonly string[];
   inspect(): readonly PluginInspection[];
   getService<TService>(key: string | ServiceToken<TService>): TService | undefined;

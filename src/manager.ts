@@ -6,10 +6,12 @@ import type {
 } from 'discord.js';
 import { MemoryConfigStore, resolveConfig } from './config.js';
 import { isLumenPlugin } from './definePlugin.js';
+import { LumenError } from './errors.js';
 import { CommandLoader } from './loaders/commands.js';
 import { ComponentLoader } from './loaders/components.js';
 import { EventLoader } from './loaders/events.js';
 import { createConsoleLogger, createPluginContext, runInErrorBoundary } from './utils/context.js';
+import { createPluginDisposer, type PluginDisposer } from './utils/disposer.js';
 import { createI18n } from './utils/i18n.js';
 import { satisfiesSemver } from './utils/semver.js';
 import { resolveServiceKey, type ServiceToken } from './utils/services.js';
@@ -28,6 +30,7 @@ import type {
   PluginContext,
   PluginErrorContext,
   PluginInspection,
+  PluginState,
   RegisterPluginOptions,
 } from './types.js';
 
@@ -45,17 +48,21 @@ interface LoadedPluginRecord {
   readonly componentCount: number;
   readonly eventCount: number;
   readonly context: PluginContext;
+  readonly disposer: PluginDisposer;
   readonly initialConfig: Record<string, unknown> | undefined;
   readonly runReady?: () => Promise<void> | void;
   readonly runUnload?: () => Promise<void> | void;
   readonly onPluginError?: (error: unknown, info: PluginErrorContext) => Promise<void> | void;
   readonly rollback: () => Promise<PluginContext<Record<string, unknown>>>;
+  state: PluginState;
+  lastError?: unknown;
   readyFired: boolean;
 }
 
 /**
  * Central orchestrator that manages LumenKit plugin lifecycles, commands,
- * events, components, configuration, shared services, and error boundaries.
+ * events, components, configuration, shared services, resource disposal, and
+ * error boundaries.
  *
  * Creating a `LumenManager` does **not** attach listeners to the Discord.js
  * client until {@link attach} is called explicitly (or `createLumen` is used).
@@ -74,7 +81,11 @@ export class LumenManager implements LumenManagerLike {
   private readonly events: EventLoader;
 
   private readonly plugins = new Map<string, LoadedPluginRecord>();
+  private readonly pluginStates = new Map<string, PluginState>();
+  private readonly operationLocks = new Map<string, Promise<void>>();
   private readonly services = new Map<string, unknown>();
+  /** Maps service key -> owning plugin name, or `null` when manager-scoped. */
+  private readonly serviceOwners = new Map<string, string | null>();
 
   private attached = false;
   private readyTriggered = false;
@@ -130,6 +141,30 @@ export class LumenManager implements LumenManagerLike {
   }
 
   /**
+   * Serializes conflicting lifecycle operations (`register`, `unregister`, `reload`)
+   * targeting the same plugin name so concurrent calls cannot interleave.
+   */
+  private async withPluginLock<T>(pluginName: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.operationLocks.get(pluginName) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current, () => current);
+    this.operationLocks.set(pluginName, tail);
+
+    await previous.catch(() => {});
+    try {
+      return await work();
+    } finally {
+      release();
+      if (this.operationLocks.get(pluginName) === tail) {
+        this.operationLocks.delete(pluginName);
+      }
+    }
+  }
+
+  /**
    * Explicitly attaches LumenKit's interaction, message, and ready listeners
    * to the Discord.js client. Idempotent if already attached.
    */
@@ -169,152 +204,221 @@ export class LumenManager implements LumenManagerLike {
 
   /**
    * Registers and loads a {@link LumenPlugin} with optional configuration overrides.
-   * Validates any declared sibling plugin `dependencies` against loaded versions.
+   * Serialized per plugin name; validates sibling `dependencies` and config schema.
    */
   async register<TSchema extends ConfigSchema>(
     plugin: LumenPlugin<TSchema>,
     options?: RegisterPluginOptions<TSchema>,
   ): Promise<PluginContext<Record<string, unknown>>> {
     if (!isLumenPlugin(plugin)) {
-      throw new Error('LumenKit: register() requires a plugin created with definePlugin().');
-    }
-    if (this.plugins.has(plugin.name)) {
-      throw new Error(`LumenKit: plugin "${plugin.name}" is already registered.`);
-    }
-
-    // Validate sibling plugin dependencies + semver ranges
-    if (plugin.dependencies) {
-      for (const [depName, range] of Object.entries(plugin.dependencies)) {
-        const depRecord = this.plugins.get(depName);
-        if (!depRecord) {
-          throw new Error(
-            `LumenKit: plugin "${plugin.name}" requires dependency "${depName}" (${range}), which is not registered.`,
-          );
-        }
-        if (!satisfiesSemver(depRecord.version, range)) {
-          throw new Error(
-            `LumenKit: plugin "${plugin.name}" requires "${depName}" satisfying "${range}", but found v${depRecord.version}.`,
-          );
-        }
-      }
-    }
-
-    const globalConfig = resolveConfig(
-      plugin.name,
-      plugin.config,
-      options?.config as Record<string, unknown> | undefined,
-    );
-
-    const i18n = createI18n(plugin.i18n, plugin.defaultLocale ?? this.defaultLocale);
-
-    const context = createPluginContext({
-      pluginName: plugin.name,
-      client: this.client,
-      manager: this,
-      schema: plugin.config,
-      globalConfig,
-      configStore: this.configStore,
-      i18n,
-      logger: this.logger,
-    });
-
-    const typedContext = context as unknown as PluginContext;
-    const onPluginError = plugin.onError
-      ? (error: unknown, info: PluginErrorContext) => plugin.onError!(error, info, context)
-      : undefined;
-
-    const pluginGuards = (plugin.guards ?? []) as unknown as readonly Guard[];
-
-    // Register commands, components, and events; roll back on collision/error.
-    try {
-      if (plugin.commands?.length) {
-        this.commands.registerPluginCommands(
-          plugin.name,
-          plugin.commands as unknown as readonly CommandDefinition[],
-          typedContext,
-          pluginGuards,
-          onPluginError,
-        );
-      }
-
-      if (plugin.components?.length) {
-        this.components.registerPluginComponents(
-          plugin.name,
-          plugin.components as unknown as readonly ComponentDefinition<
-            ComponentKind,
-            Record<string, string | number | boolean>
-          >[],
-          typedContext,
-          pluginGuards,
-          onPluginError,
-        );
-      }
-
-      if (plugin.events?.length) {
-        this.events.registerPluginEvents(
-          plugin.name,
-          plugin.events as unknown as readonly EventDefinition[],
-          typedContext,
-          onPluginError,
-        );
-      }
-    } catch (registrationError) {
-      this.commands.unregisterPluginCommands(plugin.name);
-      this.components.unregisterPluginComponents(plugin.name);
-      this.events.unregisterPluginEvents(plugin.name);
-      throw registrationError;
-    }
-
-    const cmds = (plugin.commands ?? []) as unknown as readonly CommandDefinition[];
-    const record: LoadedPluginRecord = {
-      name: plugin.name,
-      version: plugin.version,
-      description: plugin.description,
-      dependencies: Object.freeze({ ...(plugin.dependencies ?? {}) }),
-      commands: Object.freeze({
-        slash: Object.freeze(cmds.filter((c) => c.kind === 'slash').map((c) => c.name)),
-        user: Object.freeze(cmds.filter((c) => c.kind === 'user').map((c) => c.name)),
-        message: Object.freeze(cmds.filter((c) => c.kind === 'message').map((c) => c.name)),
-        prefix: Object.freeze(cmds.filter((c) => c.kind === 'prefix').map((c) => c.name)),
-      }),
-      componentCount: plugin.components?.length ?? 0,
-      eventCount: plugin.events?.length ?? 0,
-      context: typedContext,
-      initialConfig: options?.config as Record<string, unknown> | undefined,
-      runReady: plugin.onReady ? () => plugin.onReady!(context) : undefined,
-      runUnload: plugin.onUnload ? () => plugin.onUnload!(context) : undefined,
-      onPluginError,
-      rollback: () => this.register(plugin, options),
-      readyFired: false,
-    };
-
-    this.plugins.set(plugin.name, record);
-
-    if (plugin.onLoad) {
-      await runInErrorBoundary(() => plugin.onLoad!(context), {
-        info: { pluginName: plugin.name, phase: 'load' },
-        logger: typedContext.logger,
-        onPluginError,
-        onManagerError: this.onManagerError,
+      throw new LumenError({
+        code: 'PLUGIN_INVALID',
+        message: 'LumenKit: register() requires a plugin created with definePlugin().',
+        recoverable: false,
       });
     }
 
-    if (this.readyTriggered || (typeof this.client.isReady === 'function' && this.client.isReady())) {
-      this.readyTriggered = true;
-      await this.firePluginReady(record);
+    return this.withPluginLock(plugin.name, () => this.registerUnlocked(plugin, options));
+  }
+
+  private validateDependencies(
+    pluginName: string,
+    dependencies: Readonly<Record<string, string>> | undefined,
+    excludePlugin?: string,
+  ): void {
+    if (!dependencies) return;
+    for (const [depName, range] of Object.entries(dependencies)) {
+      if (depName === excludePlugin) continue;
+      const depRecord = this.plugins.get(depName);
+      if (!depRecord) {
+        throw new LumenError({
+          code: 'PLUGIN_DEPENDENCY_MISSING',
+          pluginName,
+          phase: 'load',
+          target: depName,
+          message: `LumenKit: plugin "${pluginName}" requires dependency "${depName}" (${range}), which is not registered.`,
+        });
+      }
+      if (!satisfiesSemver(depRecord.version, range)) {
+        throw new LumenError({
+          code: 'PLUGIN_DEPENDENCY_VERSION_MISMATCH',
+          pluginName,
+          phase: 'load',
+          target: depName,
+          message: `LumenKit: plugin "${pluginName}" requires "${depName}" satisfying "${range}", but found v${depRecord.version}.`,
+        });
+      }
+    }
+  }
+
+  private async registerUnlocked<TSchema extends ConfigSchema>(
+    plugin: LumenPlugin<TSchema>,
+    options?: RegisterPluginOptions<TSchema>,
+  ): Promise<PluginContext<Record<string, unknown>>> {
+    if (this.plugins.has(plugin.name)) {
+      throw new LumenError({
+        code: 'PLUGIN_ALREADY_REGISTERED',
+        pluginName: plugin.name,
+        phase: 'load',
+        message: `LumenKit: plugin "${plugin.name}" is already registered.`,
+      });
     }
 
-    this.logger.info(`Registered plugin "${plugin.name}" v${plugin.version}`);
-    return typedContext;
+    this.pluginStates.set(plugin.name, 'registering');
+
+    try {
+      this.validateDependencies(plugin.name, plugin.dependencies);
+
+      const globalConfig = resolveConfig(
+        plugin.name,
+        plugin.config,
+        options?.config as Record<string, unknown> | undefined,
+      );
+
+      const i18n = createI18n(plugin.i18n, plugin.defaultLocale ?? this.defaultLocale);
+      const disposer = createPluginDisposer();
+
+      const context = createPluginContext({
+        pluginName: plugin.name,
+        client: this.client,
+        manager: this,
+        schema: plugin.config,
+        globalConfig,
+        configStore: this.configStore,
+        i18n,
+        logger: this.logger,
+        disposer,
+        registerOwnedService: (key, service) => {
+          const resolvedKey = resolveServiceKey(key);
+          this.services.set(resolvedKey, service);
+          this.serviceOwners.set(resolvedKey, plugin.name);
+        },
+      });
+
+      const typedContext = context as unknown as PluginContext;
+      const onPluginError = plugin.onError
+        ? (error: unknown, info: PluginErrorContext) => plugin.onError!(error, info, context)
+        : undefined;
+
+      const pluginGuards = (plugin.guards ?? []) as unknown as readonly Guard[];
+
+      // Register commands, components, and events; roll back on collision/error.
+      try {
+        if (plugin.commands?.length) {
+          this.commands.registerPluginCommands(
+            plugin.name,
+            plugin.commands as unknown as readonly CommandDefinition[],
+            typedContext,
+            pluginGuards,
+            onPluginError,
+          );
+        }
+
+        if (plugin.components?.length) {
+          this.components.registerPluginComponents(
+            plugin.name,
+            plugin.components as unknown as readonly ComponentDefinition<
+              ComponentKind,
+              Record<string, string | number | boolean>
+            >[],
+            typedContext,
+            pluginGuards,
+            onPluginError,
+          );
+        }
+
+        if (plugin.events?.length) {
+          this.events.registerPluginEvents(
+            plugin.name,
+            plugin.events as unknown as readonly EventDefinition[],
+            typedContext,
+            onPluginError,
+          );
+        }
+      } catch (registrationError) {
+        this.commands.unregisterPluginCommands(plugin.name);
+        this.components.unregisterPluginComponents(plugin.name);
+        this.events.unregisterPluginEvents(plugin.name);
+        throw registrationError;
+      }
+
+      const cmds = (plugin.commands ?? []) as unknown as readonly CommandDefinition[];
+      const record: LoadedPluginRecord = {
+        name: plugin.name,
+        version: plugin.version,
+        description: plugin.description,
+        dependencies: Object.freeze({ ...(plugin.dependencies ?? {}) }),
+        commands: Object.freeze({
+          slash: Object.freeze(cmds.filter((c) => c.kind === 'slash').map((c) => c.name)),
+          user: Object.freeze(cmds.filter((c) => c.kind === 'user').map((c) => c.name)),
+          message: Object.freeze(cmds.filter((c) => c.kind === 'message').map((c) => c.name)),
+          prefix: Object.freeze(cmds.filter((c) => c.kind === 'prefix').map((c) => c.name)),
+        }),
+        componentCount: plugin.components?.length ?? 0,
+        eventCount: plugin.events?.length ?? 0,
+        context: typedContext,
+        disposer,
+        initialConfig: options?.config as Record<string, unknown> | undefined,
+        runReady: plugin.onReady ? () => plugin.onReady!(context) : undefined,
+        runUnload: plugin.onUnload ? () => plugin.onUnload!(context) : undefined,
+        onPluginError,
+        rollback: () => this.registerUnlocked(plugin, options),
+        state: 'registering',
+        readyFired: false,
+      };
+
+      this.plugins.set(plugin.name, record);
+
+      if (plugin.onLoad) {
+        const loadResult = await runInErrorBoundary(() => plugin.onLoad!(context), {
+          info: { pluginName: plugin.name, phase: 'load' },
+          logger: typedContext.logger,
+          onPluginError,
+          onManagerError: this.onManagerError,
+        });
+
+        if (!loadResult.ok) {
+          record.state = 'failed';
+          record.lastError = loadResult.error;
+          this.pluginStates.set(plugin.name, 'failed');
+          return typedContext;
+        }
+      }
+
+      record.state = 'loaded';
+      this.pluginStates.set(plugin.name, 'loaded');
+
+      if (this.readyTriggered || (typeof this.client.isReady === 'function' && this.client.isReady())) {
+        this.readyTriggered = true;
+        await this.firePluginReady(record);
+      }
+
+      this.logger.info(`Registered plugin "${plugin.name}" v${plugin.version}`);
+      return typedContext;
+    } catch (error) {
+      if (!this.plugins.has(plugin.name)) {
+        this.pluginStates.set(plugin.name, 'unloaded');
+      }
+      throw error;
+    }
   }
 
   /**
-   * Unregisters a plugin by name, invoking its `onUnload` hook and cleaning up
-   * all its commands, components, and event listeners.
+   * Unregisters a plugin by name, invoking `onUnload`, running all registered
+   * `ctx.disposer` callbacks, removing plugin-owned services, and cleaning up
+   * commands, components, and event listeners.
    *
-   * Throws if another loaded plugin depends on `pluginName` unless `{ force: true }` is passed.
+   * Throws a `PLUGIN_DEPENDENT_ACTIVE` {@link LumenError} if another loaded
+   * plugin depends on `pluginName` unless `{ force: true }` is passed.
    */
   async unregister(pluginName: string, options?: { readonly force?: boolean }): Promise<boolean> {
+    return this.withPluginLock(pluginName, () => this.unregisterUnlocked(pluginName, options));
+  }
+
+  private async unregisterUnlocked(
+    pluginName: string,
+    options?: { readonly force?: boolean },
+  ): Promise<boolean> {
     const record = this.plugins.get(pluginName);
     if (!record) return false;
 
@@ -323,11 +427,17 @@ export class LumenManager implements LumenManagerLike {
         .filter((other) => other.name !== pluginName && pluginName in other.dependencies)
         .map((other) => other.name);
       if (dependents.length > 0) {
-        throw new Error(
-          `LumenKit: cannot unregister plugin "${pluginName}" because it is required by: ${dependents.join(', ')}.`,
-        );
+        throw new LumenError({
+          code: 'PLUGIN_DEPENDENT_ACTIVE',
+          pluginName,
+          phase: 'unload',
+          message: `LumenKit: cannot unregister plugin "${pluginName}" because it is required by: ${dependents.join(', ')}.`,
+        });
       }
     }
+
+    record.state = 'unloading';
+    this.pluginStates.set(pluginName, 'unloading');
 
     if (record.runUnload) {
       await runInErrorBoundary(() => record.runUnload!(), {
@@ -338,48 +448,114 @@ export class LumenManager implements LumenManagerLike {
       });
     }
 
+    // Run every registered disposer callback; report failures without skipping cleanup
+    const disposalErrors = await record.disposer.disposeAll();
+    for (const err of disposalErrors) {
+      await runInErrorBoundary(
+        () => {
+          throw err;
+        },
+        {
+          info: { pluginName, phase: 'disposal' },
+          logger: record.context.logger,
+          onPluginError: record.onPluginError,
+          onManagerError: this.onManagerError,
+        },
+      );
+    }
+
+    // Remove services owned by this plugin (preserve manager-scoped services)
+    for (const [serviceKey, owner] of this.serviceOwners) {
+      if (owner === pluginName) {
+        this.services.delete(serviceKey);
+        this.serviceOwners.delete(serviceKey);
+      }
+    }
+
     this.commands.unregisterPluginCommands(pluginName);
     this.components.unregisterPluginComponents(pluginName);
     this.events.unregisterPluginEvents(pluginName);
     this.plugins.delete(pluginName);
+    record.state = 'unloaded';
+    this.pluginStates.set(pluginName, 'unloaded');
 
     this.logger.info(`Unregistered plugin "${pluginName}"`);
     return true;
   }
 
   /**
-   * Hot-reloads an existing plugin by unloading the old definition and loading
-   * `nextPlugin`. If loading `nextPlugin` fails, the previous plugin is restored.
+   * Staged hot-reload of an existing plugin:
+   * 1. Pre-validates replacement plugin, dependencies, and config BEFORE unloading the old plugin.
+   * 2. Unloads the previous plugin and registers `nextPlugin`.
+   * 3. If registration fails, restores the previous plugin; if rollback itself fails, throws `PLUGIN_ROLLBACK_FAILED`.
    */
   async reload<TSchema extends ConfigSchema>(
     pluginName: string,
     nextPlugin: LumenPlugin<TSchema>,
     options?: RegisterPluginOptions<TSchema>,
   ): Promise<PluginContext<Record<string, unknown>>> {
-    const previous = this.plugins.get(pluginName);
-    if (previous) {
-      await this.unregister(pluginName, { force: true });
+    if (!isLumenPlugin(nextPlugin)) {
+      throw new LumenError({
+        code: 'PLUGIN_INVALID',
+        pluginName,
+        phase: 'load',
+        message: 'LumenKit: reload() requires a plugin created with definePlugin().',
+        recoverable: false,
+      });
     }
 
-    try {
+    return this.withPluginLock(pluginName, async () => {
+      const previous = this.plugins.get(pluginName);
       const nextOptions =
         options ??
         (previous?.initialConfig
           ? ({ config: previous.initialConfig } as RegisterPluginOptions<TSchema>)
           : undefined);
-      return await this.register(nextPlugin, nextOptions);
-    } catch (error) {
+
+      // Stage 1: pre-validate before touching the currently running plugin
+      this.validateDependencies(nextPlugin.name, nextPlugin.dependencies, pluginName);
+      resolveConfig(
+        nextPlugin.name,
+        nextPlugin.config,
+        nextOptions?.config as Record<string, unknown> | undefined,
+      );
+
+      // Stage 2: unload old plugin and register replacement
       if (previous) {
-        this.logger.warn(`Reload failed for "${pluginName}"; rolling back to previous version.`);
-        await previous.rollback();
+        await this.unregisterUnlocked(pluginName, { force: true });
       }
-      throw error;
-    }
+
+      try {
+        return await this.registerUnlocked(nextPlugin, nextOptions);
+      } catch (error) {
+        if (previous) {
+          this.logger.warn(`Reload failed for "${pluginName}"; rolling back to previous version.`);
+          try {
+            await previous.rollback();
+          } catch (rollbackError) {
+            throw new LumenError({
+              code: 'PLUGIN_ROLLBACK_FAILED',
+              pluginName,
+              phase: 'load',
+              recoverable: false,
+              cause: rollbackError,
+              message: `LumenKit: reload failed for "${pluginName}" and rollback also failed.`,
+            });
+          }
+        }
+        throw error;
+      }
+    });
   }
 
   /** Returns `true` if a plugin with `name` is currently registered. */
   hasPlugin(name: string): boolean {
     return this.plugins.has(name);
+  }
+
+  /** Returns the current lifecycle {@link PluginState} for `name` (defaults to `'unloaded'`). */
+  getPluginState(name: string): PluginState {
+    return this.plugins.get(name)?.state ?? this.pluginStates.get(name) ?? 'unloaded';
   }
 
   /** Returns the names of all currently registered plugins. */
@@ -388,8 +564,8 @@ export class LumenManager implements LumenManagerLike {
   }
 
   /**
-   * Returns a structured metadata snapshot of all currently registered plugins.
-   * Useful for `/help` commands, admin dashboards, and startup diagnostics.
+   * Returns a structured metadata snapshot of all currently registered plugins,
+   * including explicit lifecycle `state` and `lastError` if initialization failed.
    */
   inspect(): readonly PluginInspection[] {
     return [...this.plugins.values()].map((record) =>
@@ -397,7 +573,9 @@ export class LumenManager implements LumenManagerLike {
         name: record.name,
         version: record.version,
         description: record.description,
+        state: record.state,
         ready: record.readyFired,
+        ...(record.lastError !== undefined ? { lastError: record.lastError } : {}),
         dependencies: record.dependencies,
         commands: record.commands,
         componentCount: record.componentCount,
@@ -411,9 +589,22 @@ export class LumenManager implements LumenManagerLike {
     return this.plugins.get(name)?.context;
   }
 
-  /** Registers a shared service accessible to all plugins via `ctx.getService(key)`. */
-  registerService<TService>(key: string | ServiceToken<TService>, service: TService): void {
-    this.services.set(resolveServiceKey(key), service);
+  /** Registers a manager-scoped shared service accessible to all plugins via `ctx.getService(key)`. */
+  registerService<TService>(
+    key: string | ServiceToken<TService>,
+    service: TService,
+    options?: { readonly onDuplicate?: 'overwrite' | 'throw' },
+  ): void {
+    const resolvedKey = resolveServiceKey(key);
+    if (options?.onDuplicate === 'throw' && this.services.has(resolvedKey)) {
+      throw new LumenError({
+        code: 'SERVICE_ALREADY_REGISTERED',
+        target: resolvedKey,
+        message: `LumenKit: service "${resolvedKey}" is already registered.`,
+      });
+    }
+    this.services.set(resolvedKey, service);
+    this.serviceOwners.set(resolvedKey, null);
   }
 
   /** Retrieves a previously registered shared service. */
@@ -457,7 +648,8 @@ export class LumenManager implements LumenManagerLike {
   }
 
   /**
-   * Triggers `onReady` hooks for all registered plugins that have not yet run `onReady`.
+   * Triggers `onReady` hooks for all registered plugins that are healthy and have
+   * not yet run `onReady`.
    */
   async notifyReady(): Promise<void> {
     this.readyTriggered = true;
@@ -467,15 +659,27 @@ export class LumenManager implements LumenManagerLike {
   }
 
   private async firePluginReady(record: LoadedPluginRecord): Promise<void> {
-    if (record.readyFired || !record.runReady) return;
+    if (record.readyFired || record.state === 'failed') return;
     record.readyFired = true;
 
-    await runInErrorBoundary(() => record.runReady!(), {
-      info: { pluginName: record.name, phase: 'ready' },
-      logger: record.context.logger,
-      onPluginError: record.onPluginError,
-      onManagerError: this.onManagerError,
-    });
+    if (record.runReady) {
+      const readyRes = await runInErrorBoundary(() => record.runReady!(), {
+        info: { pluginName: record.name, phase: 'ready' },
+        logger: record.context.logger,
+        onPluginError: record.onPluginError,
+        onManagerError: this.onManagerError,
+      });
+
+      if (!readyRes.ok) {
+        record.state = 'failed';
+        record.lastError = readyRes.error;
+        this.pluginStates.set(record.name, 'failed');
+        return;
+      }
+    }
+
+    record.state = 'ready';
+    this.pluginStates.set(record.name, 'ready');
   }
 }
 

@@ -129,6 +129,11 @@ export interface CreatePluginContextParams<TSchema extends ConfigSchema> {
   readonly configStore: ConfigStore;
   readonly i18n: I18nTranslator;
   readonly logger: LumenLogger;
+  readonly disposer: import('./disposer.js').PluginDisposer;
+  readonly registerOwnedService?: <TService>(
+    key: string | import('./services.js').ServiceToken<TService>,
+    service: TService,
+  ) => void;
 }
 
 /**
@@ -137,7 +142,18 @@ export interface CreatePluginContextParams<TSchema extends ConfigSchema> {
 export function createPluginContext<TSchema extends ConfigSchema>(
   params: CreatePluginContextParams<TSchema>,
 ): PluginContext<InferConfig<TSchema>> {
-  const { pluginName, client, manager, schema, globalConfig, configStore, i18n, logger } = params;
+  const {
+    pluginName,
+    client,
+    manager,
+    schema,
+    globalConfig,
+    configStore,
+    i18n,
+    logger,
+    disposer,
+    registerOwnedService,
+  } = params;
   const scopedLogger = logger.child ? logger.child(pluginName) : logger;
   const shard = getShardInfo(client);
 
@@ -149,6 +165,7 @@ export function createPluginContext<TSchema extends ConfigSchema>(
     i18n,
     logger: scopedLogger,
     shard,
+    disposer,
 
     async getGuildConfig(guildId: string): Promise<Readonly<InferConfig<TSchema>>> {
       const overrides = await configStore.get(pluginName, guildId);
@@ -184,7 +201,11 @@ export function createPluginContext<TSchema extends ConfigSchema>(
     },
 
     registerService<TService>(key: string | import('./services.js').ServiceToken<TService>, service: TService): void {
-      manager.registerService(key, service);
+      if (registerOwnedService) {
+        registerOwnedService(key, service);
+      } else {
+        manager.registerService(key, service);
+      }
     },
 
     emit(event: string, payload?: unknown): void {

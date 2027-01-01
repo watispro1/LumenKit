@@ -87,6 +87,17 @@ export {
 } from './utils/context.js';
 export { createI18n } from './utils/i18n.js';
 export {
+  createPluginDisposer,
+  type DisposeCallback,
+  type PluginDisposer,
+} from './utils/disposer.js';
+export {
+  isLumenError,
+  LumenError,
+  type LumenErrorCode,
+  type LumenErrorOptions,
+} from './errors.js';
+export {
   createServiceToken,
   resolveServiceKey,
   SERVICE_TOKEN_SYMBOL,
@@ -171,6 +182,7 @@ export {
   type PluginContext,
   type PluginErrorContext,
   type PluginInspection,
+  type PluginState,
   type PrefixCommandContext,
   type PrefixCommandDefinition,
   type RegisterPluginOptions,

@@ -153,7 +153,8 @@ describe('plugin dependencies, service tokens, safeReply, and introspection', ()
       name: 'utility',
       version: '1.3.0',
       description: 'Utility commands',
-      ready: false,
+      state: 'ready',
+      ready: true,
       dependencies: {},
       commands: {
         slash: ['ping'],

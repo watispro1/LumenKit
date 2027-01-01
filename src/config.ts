@@ -4,6 +4,8 @@ import type { ConfigField, ConfigSchema, ConfigStore, InferConfig } from './type
  * Error thrown when plugin or guild configuration fails schema validation.
  */
 export class ConfigValidationError extends Error {
+  /** Structured LumenKit error code. */
+  readonly code = 'CONFIG_VALIDATION_FAILED' as const;
   /** Plugin name associated with the invalid configuration. */
   readonly pluginName: string;
   /** List of field-level validation issues. */

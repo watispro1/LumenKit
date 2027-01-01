@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { LumenError } from '../errors.js';
 import type { ConfigStore } from '../types.js';
 
 /**
@@ -100,8 +101,39 @@ export class JsonFileConfigStore implements ConfigStore {
     const entry = this.data.plugins[pluginName]?.[guildId];
     if (!entry) return undefined;
 
+    if (entry.version > this.schemaVersion) {
+      throw new LumenError({
+        code: 'CONFIG_FUTURE_SCHEMA_VERSION',
+        pluginName,
+        target: guildId,
+        recoverable: false,
+        message: `LumenKit: stored config for "${pluginName}" (guild ${guildId}) has schema version ${entry.version}, which is newer than supported version ${this.schemaVersion}.`,
+      });
+    }
+
     if (entry.version < this.schemaVersion && this.migrate) {
-      const migrated = await this.migrate(pluginName, guildId, { ...entry.values }, entry.version);
+      let migrated: Record<string, unknown>;
+      try {
+        migrated = await this.migrate(pluginName, guildId, { ...entry.values }, entry.version);
+      } catch (error) {
+        throw new LumenError({
+          code: 'CONFIG_MIGRATION_FAILED',
+          pluginName,
+          target: guildId,
+          cause: error,
+          message: `LumenKit: config migration failed for "${pluginName}" (guild ${guildId}) from v${entry.version} to v${this.schemaVersion}.`,
+        });
+      }
+
+      if (typeof migrated !== 'object' || migrated === null || Array.isArray(migrated)) {
+        throw new LumenError({
+          code: 'CONFIG_MIGRATION_FAILED',
+          pluginName,
+          target: guildId,
+          message: `LumenKit: config migration for "${pluginName}" (guild ${guildId}) returned a non-object value.`,
+        });
+      }
+
       await this.set(pluginName, guildId, migrated);
       return { ...migrated };
     }

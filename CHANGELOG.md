@@ -5,6 +5,19 @@ All notable changes to **LumenKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-31
+
+### Added
+- **Explicit Plugin Lifecycle States**: `PluginState` (`'registering' | 'loaded' | 'ready' | 'failed' | 'unloading' | 'unloaded'`) exposed via `manager.getPluginState(name)` and `manager.inspect()` (with `lastError` on initialization failure).
+- **Per-Plugin Operation Locking**: serialized lifecycle queue preventing concurrent `register()`, `unregister()`, and `reload()` conflicts.
+- **Staged Transactional Reload**: pre-validates replacement plugin, dependencies, and config before unloading the healthy plugin; surfaces `PLUGIN_ROLLBACK_FAILED` if rollback itself fails.
+- **Resource Disposal Registry**: `ctx.disposer` (`PluginDisposer`) executes registered cleanup callbacks in LIFO order on unload/reload/detach without aborting on individual failures.
+- **Service Ownership**: services registered via `ctx.registerService()` are automatically removed when their owning plugin unloads (while `manager.registerService()` remains manager-scoped, with optional `onDuplicate: 'throw'`).
+- **Structured Error System**: `LumenError` and `LumenErrorCode` across lifecycle, dependency, service, and config migration errors.
+- **Config Schema Safety**: `JsonFileConfigStore` rejects future schema versions (`CONFIG_FUTURE_SCHEMA_VERSION`) and wraps migration errors/invalid outputs (`CONFIG_MIGRATION_FAILED`).
+- **Verification**: lifecycle stress tests, store failure tests, compile-time TypeScript inference tests, and packed npm artifact smoke testing (`npm run verify:pack`) wired into CI.
+- **Security Policy**: documented non-sandboxing boundaries, plugin trust model, secret-handling, and storage concurrency guarantees in `SECURITY.md`.
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "@watispro1/lumenkit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Drop-in, type-safe modular plugin system for discord.js v14 bots",
   "author": "watispro1 (https://github.com/watispro1)",
   "license": "MIT",
@@ -71,6 +71,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "rm -rf dist",
+    "verify:pack": "node scripts/verify-package.mjs",
     "prepublishOnly": "npm run clean && npm run typecheck && npm run test && npm run build"
   },
   "keywords": [
