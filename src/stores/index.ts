@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { LumenError } from '../errors.js';
 import type { ConfigStore } from '../types.js';
@@ -45,9 +45,14 @@ export interface JsonFileConfigStoreOptions {
 }
 
 /**
- * Zero-dependency, durable JSON-file {@link ConfigStore} with atomic writes
- * (temp-file + rename), serialized write queueing, bulk helpers, and schema
- * version migration support.
+ * Zero-dependency, **single-process** JSON-file {@link ConfigStore} with:
+ * - deduplicated initial load (no first-load race),
+ * - format validation (refuses to overwrite unrelated JSON files),
+ * - `fsync` before atomic `rename` with temp-file cleanup on failure,
+ * - serialized write queue, bulk helpers, and schema version migration hooks.
+ *
+ * **Note:** Not safe for concurrent writes from multiple OS processes or shards;
+ * use a database-backed or Redis-backed `ConfigStore` for multi-process bots.
  */
 export class JsonFileConfigStore implements ConfigStore {
   private readonly filePath: string;
@@ -55,7 +60,7 @@ export class JsonFileConfigStore implements ConfigStore {
   private readonly schemaVersion: number;
   private readonly migrate?: ConfigMigrationFn;
 
-  private loaded = false;
+  private loadPromise: Promise<void> | null = null;
   private data: JsonStoreFile = { formatVersion: 1, plugins: {} };
   private writeQueue: Promise<void> = Promise.resolve();
 
@@ -66,21 +71,46 @@ export class JsonFileConfigStore implements ConfigStore {
     this.migrate = options.migrate;
   }
 
-  private async ensureLoaded(): Promise<void> {
-    if (this.loaded) return;
+  private ensureLoaded(): Promise<void> {
+    if (!this.loadPromise) {
+      this.loadPromise = this.loadFromDisk().catch((error) => {
+        this.loadPromise = null;
+        throw error;
+      });
+    }
+    return this.loadPromise;
+  }
+
+  private async loadFromDisk(): Promise<void> {
     try {
       const raw = await readFile(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<JsonStoreFile>;
-      if (parsed && typeof parsed === 'object' && parsed.plugins && typeof parsed.plugins === 'object') {
-        this.data = { formatVersion: 1, plugins: parsed.plugins };
+      const parsed: unknown = JSON.parse(raw);
+
+      if (
+        typeof parsed !== 'object' ||
+        parsed === null ||
+        Array.isArray(parsed) ||
+        (parsed as Record<string, unknown>)['formatVersion'] !== 1 ||
+        typeof (parsed as Record<string, unknown>)['plugins'] !== 'object' ||
+        (parsed as Record<string, unknown>)['plugins'] === null ||
+        Array.isArray((parsed as Record<string, unknown>)['plugins'])
+      ) {
+        throw new LumenError({
+          code: 'CONFIG_VALIDATION_FAILED',
+          recoverable: false,
+          message: `LumenKit: file "${this.filePath}" is not a valid LumenKit JsonFileConfigStore (expected { formatVersion: 1, plugins: { ... } }). Refusing to overwrite.`,
+        });
       }
+
+      this.data = parsed as JsonStoreFile;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException | null)?.code;
-      if (code !== 'ENOENT') {
-        throw error;
+      if (code === 'ENOENT') {
+        this.data = { formatVersion: 1, plugins: {} };
+        return;
       }
+      throw error;
     }
-    this.loaded = true;
   }
 
   private persist(): Promise<void> {
@@ -88,8 +118,23 @@ export class JsonFileConfigStore implements ConfigStore {
     const run = async (): Promise<void> => {
       await mkdir(dirname(this.filePath), { recursive: true });
       const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-      await writeFile(tmpPath, serialized, 'utf8');
-      await rename(tmpPath, this.filePath);
+      const handle = await open(tmpPath, 'w', 0o600);
+      try {
+        await handle.writeFile(serialized, 'utf8');
+        await handle.sync();
+      } catch (writeError) {
+        await handle.close().catch(() => {});
+        await unlink(tmpPath).catch(() => {});
+        throw writeError;
+      }
+      await handle.close();
+
+      try {
+        await rename(tmpPath, this.filePath);
+      } catch (renameError) {
+        await unlink(tmpPath).catch(() => {});
+        throw renameError;
+      }
     };
 
     this.writeQueue = this.writeQueue.then(run, run);
@@ -225,8 +270,10 @@ interface CacheEntry {
 }
 
 /**
- * In-memory TTL caching decorator around any {@link ConfigStore} so high-traffic
- * bots avoid hitting disk or a database on every command invocation.
+ * In-memory TTL caching decorator around any {@link ConfigStore} with per-key
+ * generation tracking so slow in-flight reads never overwrite newer writes.
+ *
+ * **Note:** Local caches do not invalidate across separate processes or shards.
  */
 export class CachedConfigStore implements ConfigStore {
   private readonly store: ConfigStore;
@@ -234,6 +281,7 @@ export class CachedConfigStore implements ConfigStore {
   private readonly maxEntries: number;
   private readonly now: () => number;
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly generations = new Map<string, number>();
 
   constructor(options: CachedConfigStoreOptions) {
     this.store = options.store;
@@ -246,6 +294,12 @@ export class CachedConfigStore implements ConfigStore {
     return `${pluginName}::${guildId}`;
   }
 
+  private bumpGeneration(k: string): number {
+    const next = (this.generations.get(k) ?? 0) + 1;
+    this.generations.set(k, next);
+    return next;
+  }
+
   async get(pluginName: string, guildId: string): Promise<Record<string, unknown> | undefined> {
     const k = this.key(pluginName, guildId);
     const currentTime = this.now();
@@ -255,28 +309,43 @@ export class CachedConfigStore implements ConfigStore {
       return hit.value ? { ...hit.value } : undefined;
     }
 
+    const genBefore = this.generations.get(k) ?? 0;
     const fresh = await this.store.get(pluginName, guildId);
-    this.putCache(k, fresh, currentTime);
+
+    // Only populate cache if no write/delete/invalidation occurred while `get` was in flight
+    if ((this.generations.get(k) ?? 0) === genBefore) {
+      this.putCache(k, fresh, this.now());
+    }
+
     return fresh ? { ...fresh } : undefined;
   }
 
   async set(pluginName: string, guildId: string, values: Record<string, unknown>): Promise<void> {
+    const k = this.key(pluginName, guildId);
+    this.bumpGeneration(k);
     await this.store.set(pluginName, guildId, values);
-    this.putCache(this.key(pluginName, guildId), { ...values }, this.now());
+    this.putCache(k, { ...values }, this.now());
   }
 
   async delete(pluginName: string, guildId: string): Promise<void> {
+    const k = this.key(pluginName, guildId);
+    this.bumpGeneration(k);
     await this.store.delete(pluginName, guildId);
-    this.putCache(this.key(pluginName, guildId), undefined, this.now());
+    this.putCache(k, undefined, this.now());
   }
 
   /** Invalidates a single cached entry so the next read fetches from the backing store. */
   invalidate(pluginName: string, guildId: string): void {
-    this.cache.delete(this.key(pluginName, guildId));
+    const k = this.key(pluginName, guildId);
+    this.bumpGeneration(k);
+    this.cache.delete(k);
   }
 
   /** Clears all cached entries. */
   clearCache(): void {
+    for (const k of this.cache.keys()) {
+      this.bumpGeneration(k);
+    }
     this.cache.clear();
   }
 

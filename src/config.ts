@@ -61,8 +61,11 @@ function validateField(key: string, field: ConfigField, value: unknown): string 
       if (field.maxLength !== undefined && value.length > field.maxLength) {
         return `Field "${key}" must be at most ${field.maxLength} characters long.`;
       }
-      if (field.pattern && !field.pattern.test(value)) {
-        return `Field "${key}" does not match required pattern ${field.pattern.toString()}.`;
+      if (field.pattern) {
+        field.pattern.lastIndex = 0;
+        if (!field.pattern.test(value)) {
+          return `Field "${key}" does not match required pattern ${field.pattern.toString()}.`;
+        }
       }
       if (field.validate) {
         const res = field.validate(value);
@@ -240,4 +243,43 @@ export function validatePartialConfig<TSchema extends ConfigSchema>(
   }
 
   return sanitized;
+}
+
+/**
+ * Resolves stored per-guild overrides against the current plugin schema without
+ * crashing if an older stored record contains removed keys or values that no
+ * longer pass updated validation rules. Unknown keys are ignored with a warning;
+ * invalid stored values fall back to `globalConfig`.
+ */
+export function resolveStoredConfig<TSchema extends ConfigSchema>(
+  pluginName: string,
+  schema: TSchema | undefined,
+  globalConfig: Readonly<InferConfig<TSchema>>,
+  storedOverrides: Record<string, unknown>,
+  onWarn?: (message: string) => void,
+): Readonly<InferConfig<TSchema>> {
+  if (!schema) {
+    return globalConfig;
+  }
+
+  const sanitized: Record<string, unknown> = { ...(globalConfig as Record<string, unknown>) };
+
+  for (const [key, value] of Object.entries(storedOverrides)) {
+    const field = schema[key];
+    if (!field) {
+      onWarn?.(`Ignoring unknown stored config field "${key}" for plugin "${pluginName}".`);
+      continue;
+    }
+    if (value === undefined) continue;
+    const issue = validateField(key, field, value);
+    if (issue) {
+      onWarn?.(
+        `Stored config field "${key}" for plugin "${pluginName}" is no longer valid (${issue}); falling back to default.`,
+      );
+      continue;
+    }
+    sanitized[key] = Array.isArray(value) ? Object.freeze([...value]) : value;
+  }
+
+  return Object.freeze(sanitized) as Readonly<InferConfig<TSchema>>;
 }

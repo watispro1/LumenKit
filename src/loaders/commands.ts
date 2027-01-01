@@ -1,6 +1,7 @@
 import {
   ApplicationCommandType,
   ContextMenuCommandBuilder,
+  MessageFlags,
   SlashCommandBuilder,
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
@@ -10,7 +11,9 @@ import {
   type RESTPostAPIApplicationCommandsJSONBody,
   type UserContextMenuCommandInteraction,
 } from 'discord.js';
+import { LumenError } from '../errors.js';
 import {
+  buildGuardContextFromAutocomplete,
   buildGuardContextFromInteraction,
   buildGuardContextFromMessage,
   runGuards,
@@ -80,9 +83,13 @@ export class CommandLoader {
       switch (command.kind) {
         case 'slash': {
           if (this.slashCommands.has(command.name)) {
-            throw new Error(
-              `LumenKit: slash command "/${command.name}" is already registered by plugin "${this.slashCommands.get(command.name)?.pluginName}".`,
-            );
+            throw new LumenError({
+              code: 'COMMAND_COLLISION',
+              pluginName,
+              phase: 'load',
+              target: command.name,
+              message: `LumenKit: slash command "/${command.name}" is already registered by plugin "${this.slashCommands.get(command.name)?.pluginName}".`,
+            });
           }
           this.slashCommands.set(command.name, {
             pluginName,
@@ -95,9 +102,13 @@ export class CommandLoader {
         }
         case 'user': {
           if (this.userCommands.has(command.name)) {
-            throw new Error(
-              `LumenKit: user context command "${command.name}" is already registered by plugin "${this.userCommands.get(command.name)?.pluginName}".`,
-            );
+            throw new LumenError({
+              code: 'COMMAND_COLLISION',
+              pluginName,
+              phase: 'load',
+              target: command.name,
+              message: `LumenKit: user context command "${command.name}" is already registered by plugin "${this.userCommands.get(command.name)?.pluginName}".`,
+            });
           }
           this.userCommands.set(command.name, {
             pluginName,
@@ -110,9 +121,13 @@ export class CommandLoader {
         }
         case 'message': {
           if (this.messageCommands.has(command.name)) {
-            throw new Error(
-              `LumenKit: message context command "${command.name}" is already registered by plugin "${this.messageCommands.get(command.name)?.pluginName}".`,
-            );
+            throw new LumenError({
+              code: 'COMMAND_COLLISION',
+              pluginName,
+              phase: 'load',
+              target: command.name,
+              message: `LumenKit: message context command "${command.name}" is already registered by plugin "${this.messageCommands.get(command.name)?.pluginName}".`,
+            });
           }
           this.messageCommands.set(command.name, {
             pluginName,
@@ -126,7 +141,13 @@ export class CommandLoader {
         case 'prefix': {
           const lowerName = command.name.toLowerCase();
           if (this.prefixCommands.has(lowerName) || this.prefixAliases.has(lowerName)) {
-            throw new Error(`LumenKit: prefix command "${command.name}" is already registered.`);
+            throw new LumenError({
+              code: 'COMMAND_COLLISION',
+              pluginName,
+              phase: 'load',
+              target: command.name,
+              message: `LumenKit: prefix command "${command.name}" is already registered.`,
+            });
           }
           this.prefixCommands.set(lowerName, {
             pluginName,
@@ -138,7 +159,13 @@ export class CommandLoader {
           for (const alias of command.aliases ?? []) {
             const lowerAlias = alias.toLowerCase();
             if (this.prefixCommands.has(lowerAlias) || this.prefixAliases.has(lowerAlias)) {
-              throw new Error(`LumenKit: prefix command alias "${alias}" is already registered.`);
+              throw new LumenError({
+                code: 'COMMAND_COLLISION',
+                pluginName,
+                phase: 'load',
+                target: alias,
+                message: `LumenKit: prefix command alias "${alias}" is already registered.`,
+              });
             }
             this.prefixAliases.set(lowerAlias, lowerName);
           }
@@ -247,10 +274,18 @@ export class CommandLoader {
   async handleMessage(message: Message): Promise<boolean> {
     if (message.author.bot) return false;
 
-    const configuredPrefix =
-      typeof this.options.prefix === 'function'
-        ? await this.options.prefix(message)
-        : this.options.prefix;
+    let configuredPrefix: string | null = null;
+    if (typeof this.options.prefix === 'function') {
+      const prefixRun = await runInErrorBoundary(() => (this.options.prefix as (m: Message) => Promise<string | null> | string | null)(message), {
+        info: { pluginName: 'LumenKit', phase: 'command', target: 'prefix-resolver' },
+        logger: this.options.logger,
+        onManagerError: this.options.onManagerError,
+      });
+      if (!prefixRun.ok) return false;
+      configuredPrefix = prefixRun.value;
+    } else {
+      configuredPrefix = this.options.prefix;
+    }
 
     let matchedPrefix: string | null = null;
     if (configuredPrefix && message.content.startsWith(configuredPrefix)) {
@@ -297,7 +332,15 @@ export class CommandLoader {
 
     if (!guardRun.ok) return true;
     if (!guardRun.value.ok) {
-      await this.notifyGuardDenied(guardRun.value, guardCtx);
+      await runInErrorBoundary(
+        () => this.notifyGuardDenied(guardRun.value as Extract<GuardResult, { readonly ok: false }>, guardCtx),
+        {
+          info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
+          logger: entry.pluginContext.logger,
+          onPluginError: entry.onPluginError,
+          onManagerError: this.options.onManagerError,
+        },
+      );
       return true;
     }
 
@@ -347,7 +390,15 @@ export class CommandLoader {
 
     if (!guardRun.ok) return true;
     if (!guardRun.value.ok) {
-      await this.notifyGuardDenied(guardRun.value, guardCtx);
+      await runInErrorBoundary(
+        () => this.notifyGuardDenied(guardRun.value as Extract<GuardResult, { readonly ok: false }>, guardCtx),
+        {
+          info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
+          logger: entry.pluginContext.logger,
+          onPluginError: entry.onPluginError,
+          onManagerError: this.options.onManagerError,
+        },
+      );
       return true;
     }
 
@@ -372,6 +423,37 @@ export class CommandLoader {
   private async handleAutocomplete(interaction: AutocompleteInteraction): Promise<boolean> {
     const entry = this.slashCommands.get(interaction.commandName);
     if (!entry?.definition.autocomplete) return false;
+
+    // Evaluate non-deferred guards (permissions, ownerOnly, guildOnly, roles, channels)
+    // without consuming cooldowns or rate limits.
+    const guardCtx = buildGuardContextFromAutocomplete(
+      interaction,
+      entry.pluginContext,
+      entry.definition.name,
+    );
+    const allGuards = [
+      ...(entry.definition.skipPluginGuards ? [] : entry.pluginGuards),
+      ...(entry.definition.guards ?? []),
+    ].filter((g) => !g.deferred);
+
+    if (allGuards.length > 0) {
+      const guardRun = await runInErrorBoundary(() => runGuards(allGuards, guardCtx), {
+        info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
+        logger: entry.pluginContext.logger,
+        onPluginError: entry.onPluginError,
+        onManagerError: this.options.onManagerError,
+      });
+
+      if (!guardRun.ok || !guardRun.value.ok) {
+        await runInErrorBoundary(() => interaction.respond([]), {
+          info: { pluginName: entry.pluginName, phase: 'autocomplete', target: entry.definition.name },
+          logger: entry.pluginContext.logger,
+          onPluginError: entry.onPluginError,
+          onManagerError: this.options.onManagerError,
+        });
+        return true;
+      }
+    }
 
     const autocomplete = entry.definition.autocomplete;
     await runInErrorBoundary(
@@ -411,7 +493,15 @@ export class CommandLoader {
 
     if (!guardRun.ok) return true;
     if (!guardRun.value.ok) {
-      await this.notifyGuardDenied(guardRun.value, guardCtx);
+      await runInErrorBoundary(
+        () => this.notifyGuardDenied(guardRun.value as Extract<GuardResult, { readonly ok: false }>, guardCtx),
+        {
+          info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
+          logger: entry.pluginContext.logger,
+          onPluginError: entry.onPluginError,
+          onManagerError: this.options.onManagerError,
+        },
+      );
       return true;
     }
 
@@ -457,7 +547,15 @@ export class CommandLoader {
 
     if (!guardRun.ok) return true;
     if (!guardRun.value.ok) {
-      await this.notifyGuardDenied(guardRun.value, guardCtx);
+      await runInErrorBoundary(
+        () => this.notifyGuardDenied(guardRun.value as Extract<GuardResult, { readonly ok: false }>, guardCtx),
+        {
+          info: { pluginName: entry.pluginName, phase: 'guard', target: entry.definition.name },
+          logger: entry.pluginContext.logger,
+          onPluginError: entry.onPluginError,
+          onManagerError: this.options.onManagerError,
+        },
+      );
       return true;
     }
 
@@ -493,7 +591,10 @@ export class CommandLoader {
     }
 
     if (ctx.interaction && ctx.interaction.isRepliable()) {
-      const payload = { content: result.reason, ephemeral: result.ephemeral ?? true };
+      const ephemeral = result.ephemeral ?? true;
+      const payload = ephemeral
+        ? { content: result.reason, flags: MessageFlags.Ephemeral as const }
+        : { content: result.reason };
       if (ctx.interaction.replied || ctx.interaction.deferred) {
         await ctx.interaction.followUp(payload);
       } else {

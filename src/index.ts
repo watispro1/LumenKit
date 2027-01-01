@@ -22,6 +22,7 @@ export {
   ConfigValidationError,
   MemoryConfigStore,
   resolveConfig,
+  resolveStoredConfig,
   validatePartialConfig,
 } from './config.js';
 export {
@@ -47,6 +48,7 @@ export { EventLoader, type EventLoaderOptions } from './loaders/events.js';
 
 // Guards / Preconditions
 export {
+  buildGuardContextFromAutocomplete,
   buildGuardContextFromInteraction,
   buildGuardContextFromMessage,
   composeGuards,
@@ -61,6 +63,8 @@ export {
 } from './guards/permissions.js';
 export {
   cooldown,
+  createMemoryCooldownStore,
+  createMemoryRateLimitStore,
   rateLimit,
   type CooldownOptions,
   type CooldownScope,

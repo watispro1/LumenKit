@@ -16,7 +16,7 @@ import {
 
 describe('plugin dependencies, service tokens, safeReply, and introspection', () => {
   it('evaluates semver ranges accurately', () => {
-    expect(parseSemver('1.2.3')).toEqual({ major: 1, minor: 2, patch: 3 });
+    expect(parseSemver('1.2.3')).toEqual({ major: 1, minor: 2, patch: 3, prerelease: null });
     expect(parseSemver('invalid')).toBeNull();
 
     expect(satisfiesSemver('1.4.0', '^1.2.0')).toBe(true);
@@ -113,7 +113,7 @@ describe('plugin dependencies, service tokens, safeReply, and introspection', ()
       ),
     ).toBe(true);
     expect(slow.replies).toEqual([
-      { method: 'deferReply', payload: { ephemeral: true } },
+      { method: 'deferReply', payload: { flags: 64 } },
       { method: 'editReply', payload: 'done!' },
     ]);
 

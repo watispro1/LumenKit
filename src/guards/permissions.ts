@@ -1,4 +1,5 @@
 import type {
+  AutocompleteInteraction,
   ButtonInteraction,
   ChannelSelectMenuInteraction,
   ChatInputCommandInteraction,
@@ -17,12 +18,27 @@ import type { Guard, GuardContext, GuardResult, PluginContext } from '../types.j
 /**
  * Evaluates a middleware-style chain of guards in order, short-circuiting on
  * the first denial.
+ *
+ * Non-deferred guards (permissions, roles, channels, ownerOnly, guildOnly) run
+ * BEFORE deferred guards (cooldowns, rate limits) so a denied guard never burns
+ * a user's cooldown.
  */
 export async function runGuards<TConfig extends Record<string, unknown>>(
   guards: readonly Guard<TConfig>[],
   ctx: GuardContext<TConfig>,
 ): Promise<GuardResult> {
+  const immediate: Guard<TConfig>[] = [];
+  const deferred: Guard<TConfig>[] = [];
+
   for (const guard of guards) {
+    if (guard.deferred) {
+      deferred.push(guard);
+    } else {
+      immediate.push(guard);
+    }
+  }
+
+  for (const guard of [...immediate, ...deferred]) {
     const result = await guard.check(ctx);
     if (!result.ok) {
       return result;
@@ -64,7 +80,7 @@ export function guildOnly<TConfig extends Record<string, unknown> = Record<strin
 }
 
 /**
- * Restricts execution to NSFW-marked channels.
+ * Restricts execution to NSFW-marked channels (including threads inside NSFW parents).
  */
 export function nsfwOnly<TConfig extends Record<string, unknown> = Record<string, unknown>>(
   reason = 'This command can only be used in an NSFW channel.',
@@ -101,7 +117,8 @@ export function ownerOnly<TConfig extends Record<string, unknown> = Record<strin
 }
 
 /**
- * Requires the invoking guild member to possess all specified Discord permissions.
+ * Requires the invoking guild member to possess all specified Discord permissions
+ * in the current channel (honoring channel overwrites for both slash and prefix commands).
  */
 export function requirePermissions<TConfig extends Record<string, unknown> = Record<string, unknown>>(
   permissions: PermissionResolvable,
@@ -122,7 +139,8 @@ export function requirePermissions<TConfig extends Record<string, unknown> = Rec
 }
 
 /**
- * Requires the bot itself to possess all specified Discord permissions in the guild.
+ * Requires the bot itself to possess all specified Discord permissions in the
+ * current channel (`appPermissions` on interactions, `channel.permissionsFor(me)` on messages).
  */
 export function requireBotPermissions<TConfig extends Record<string, unknown> = Record<string, unknown>>(
   permissions: PermissionResolvable,
@@ -207,12 +225,11 @@ type GuardableInteraction =
   | ModalSubmitInteraction;
 
 function hasNsfwFlag(channel: unknown): boolean {
-  return (
-    typeof channel === 'object' &&
-    channel !== null &&
-    'nsfw' in channel &&
-    (channel as { nsfw?: unknown }).nsfw === true
-  );
+  if (typeof channel !== 'object' || channel === null) return false;
+  const ch = channel as { nsfw?: unknown; parent?: { nsfw?: unknown } | null };
+  if (ch.nsfw === true) return true;
+  if (ch.parent && typeof ch.parent === 'object' && ch.parent.nsfw === true) return true;
+  return false;
 }
 
 function extractRoleIds(member: unknown): readonly string[] {
@@ -230,6 +247,26 @@ function extractRoleIds(member: unknown): readonly string[] {
     }
   }
   return [];
+}
+
+interface PermissionsForChannel {
+  permissionsFor?(target: unknown): { has(p: PermissionResolvable): boolean } | null;
+}
+
+function checkChannelPermissions(
+  channel: unknown,
+  target: unknown,
+  fallbackPermissions: { has(p: PermissionResolvable): boolean } | null | undefined,
+  permissions: PermissionResolvable,
+): boolean {
+  if (typeof channel === 'object' && channel !== null && 'permissionsFor' in channel) {
+    const fn = (channel as PermissionsForChannel).permissionsFor;
+    if (typeof fn === 'function' && target) {
+      const resolved = fn.call(channel, target);
+      if (resolved) return resolved.has(permissions);
+    }
+  }
+  return fallbackPermissions ? fallbackPermissions.has(permissions) : false;
 }
 
 /**
@@ -255,11 +292,45 @@ export function buildGuardContextFromInteraction<TConfig extends Record<string, 
       return interaction.memberPermissions.has(permissions);
     },
     botHasPermissions(permissions) {
+      // Prefer Discord's channel-resolved appPermissions on interactions
+      if (interaction.appPermissions) {
+        return interaction.appPermissions.has(permissions);
+      }
       const me = interaction.guild?.members.me;
-      if (!me) return false;
-      return me.permissions.has(permissions);
+      return checkChannelPermissions(interaction.channel, me, me?.permissions, permissions);
     },
     interaction,
+  };
+}
+
+/**
+ * Builds a normalized {@link GuardContext} from an `AutocompleteInteraction`.
+ */
+export function buildGuardContextFromAutocomplete<TConfig extends Record<string, unknown>>(
+  interaction: AutocompleteInteraction,
+  plugin: PluginContext<TConfig>,
+  targetName: string,
+): GuardContext<TConfig> {
+  return {
+    plugin,
+    targetName,
+    targetKind: 'command',
+    userId: interaction.user.id,
+    guildId: interaction.guildId,
+    channelId: interaction.channelId,
+    isNsfwChannel: hasNsfwFlag(interaction.channel),
+    memberRoleIds: extractRoleIds(interaction.member),
+    memberHasPermissions(permissions) {
+      if (!interaction.memberPermissions) return false;
+      return interaction.memberPermissions.has(permissions);
+    },
+    botHasPermissions(permissions) {
+      if (interaction.appPermissions) {
+        return interaction.appPermissions.has(permissions);
+      }
+      const me = interaction.guild?.members.me;
+      return checkChannelPermissions(interaction.channel, me, me?.permissions, permissions);
+    },
   };
 }
 
@@ -282,12 +353,16 @@ export function buildGuardContextFromMessage<TConfig extends Record<string, unkn
     memberRoleIds: extractRoleIds(message.member),
     memberHasPermissions(permissions) {
       if (!message.member) return false;
-      return message.member.permissions.has(permissions);
+      return checkChannelPermissions(
+        message.channel,
+        message.member,
+        message.member.permissions,
+        permissions,
+      );
     },
     botHasPermissions(permissions) {
       const me = message.guild?.members.me;
-      if (!me) return false;
-      return me.permissions.has(permissions);
+      return checkChannelPermissions(message.channel, me, me?.permissions, permissions);
     },
     message,
   };

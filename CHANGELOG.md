@@ -5,6 +5,22 @@ All notable changes to **LumenKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-31
+
+### Breaking Changes
+- **Atomic Cooldown & Rate-Limit Stores**: replaced `CooldownStore` and `RateLimitStore` `get`/`set` methods with atomic `tryAcquire(...)` to eliminate async race conditions on sharded bots. Added `createMemoryCooldownStore()` and `createMemoryRateLimitStore()`.
+- **Strict `onLoad` Failure Rollback**: a throwing `onLoad()` now unregisters the plugin (cleaning up commands, components, events, disposers, and owned services) and rejects `register()` with `PLUGIN_INITIALIZATION_FAILED` so failed `reload()` calls automatically roll back to the previous plugin.
+
+### Fixed
+- **CLI Symlink Bug**: split `src/bin.ts` from `src/cli.ts` so `npx @watispro1/lumenkit create-plugin <name>` works when invoked through npm's `node_modules/.bin` symlink.
+- **Scoped Package Docs**: replaced all unscoped `npx lumenkit` and `lumenkit/*` references with `@watispro1/lumenkit`.
+- **Unhandled Rejection Crash Paths**: attached `.catch()` handlers to client listeners and `emitCustomEvent()`, and wrapped async `prefix()` resolvers and guard denial replies inside `runInErrorBoundary()`.
+- **Button Cooldown Bypass**: derived stable component cooldown bucket keys at registration time instead of using dynamic runtime `customId` strings.
+- **JSON Store Data Loss & Durability**: deduplicated concurrent initial disk loads (`loadPromise`), refused to overwrite unrelated JSON files, added `fsync` before atomic `rename` with temp-file cleanup, and added per-key generation counters in `CachedConfigStore` to prevent stale cache fills.
+- **Per-Guild Config Races & Schema Upgrades**: serialized `setGuildConfig`/`resetGuildConfig` per `plugin+guild`, and made `getGuildConfig` warn and fall back on removed/invalid stored keys instead of crashing reads.
+- **Autocomplete & Permission Guards**: autocomplete now evaluates non-deferred guards (returning `[]` on denial without burning cooldowns); deferred guards (`cooldown`/`rateLimit`) run after all other guards pass; permission guards now use channel-resolved `appPermissions` / `channel.permissionsFor(...)` and thread parent NSFW flags.
+- **Semver, Collisions, Hot Reload & Builder Validation**: fixed prerelease handling and added compound AND/OR + X-range support in `satisfiesSemver()` (throwing on invalid ranges); rejected duplicate component matchers and reset `/g` regex `lastIndex`; watched parent directory in `createHotReloader()` for atomic editor saves; validated slash builder name matches `command.name`; re-attached detached managers in `getLumenManager()`; added `extraPayloads` to `deployCommands()`; switched internal ephemeral replies to `MessageFlags.Ephemeral`; returned typed `PluginContext<InferConfig<TSchema>>` from `register()` and `reload()`; sent fallback error replies when `deferAndRun()` throws.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

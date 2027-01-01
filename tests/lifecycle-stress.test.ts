@@ -40,28 +40,31 @@ describe('lifecycle stress, concurrency, disposal, and staged reload', () => {
     expect(lumen.getPluginState('slow')).toBe('ready');
   });
 
-  it('marks plugin state as "failed" with lastError when onLoad throws', async () => {
+  it('rejects register(), unregisters plugin, and marks state "failed" when onLoad throws', async () => {
     const client = createMockClient({ ready: true });
     const lumen = createLumen(client, { logger: createSilentLogger() });
     const readySpy = vi.fn();
 
     const broken = definePlugin({
       name: 'broken-init',
+      commands: [{ kind: 'slash', name: 'ghost', description: 'should not stay', execute() {} }],
       onLoad() {
         throw new Error('db unreachable');
       },
       onReady: readySpy,
     });
 
-    await lumen.register(broken);
+    await expect(lumen.register(broken)).rejects.toSatisfy((err: unknown) =>
+      isLumenError(err, 'PLUGIN_INITIALIZATION_FAILED'),
+    );
 
+    expect(lumen.hasPlugin('broken-init')).toBe(false);
     expect(lumen.getPluginState('broken-init')).toBe('failed');
     expect(readySpy).not.toHaveBeenCalled();
 
-    const info = lumen.inspect().find((p) => p.name === 'broken-init');
-    expect(info?.state).toBe('failed');
-    expect(info?.ready).toBe(false);
-    expect(info?.lastError).toBeInstanceOf(Error);
+    // Command was cleaned up and does not dispatch
+    const { interaction } = createMockSlashInteraction('ghost');
+    expect(await lumen.handleInteraction(interaction)).toBe(false);
   });
 
   it('runs all ctx.disposer callbacks in LIFO order even when one throws, and cleans up plugin-owned services', async () => {

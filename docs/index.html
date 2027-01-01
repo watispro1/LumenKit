@@ -40,7 +40,7 @@
         <span class="brand-mark" aria-hidden="true">LK</span>
         <span>LumenKit</span>
       </a>
-      <span class="version-tag">v0.2.0</span>
+      <span class="version-tag">v0.3.0</span>
     </div>
 
     <div class="topbar-right">
@@ -229,7 +229,7 @@
             </article>
             <article class="feature-card">
               <h3>Offline Testing Harness</h3>
-              <p>Built-in <code>lumenkit/testing</code> mocks cover slash, autocomplete, context menus, buttons, modals, and prefix commands.</p>
+              <p>Built-in <code>@watispro1/lumenkit/testing</code> mocks cover slash, autocomplete, context menus, buttons, modals, and prefix commands.</p>
             </article>
           </div>
         </div>
@@ -247,7 +247,7 @@
               <span>Terminal</span>
               <button type="button" class="copy-btn">Copy</button>
             </div>
-            <pre><code>npx lumenkit create-plugin welcome --dir ./src/plugins</code></pre>
+            <pre><code>npx @watispro1/lumenkit create-plugin welcome --dir ./src/plugins</code></pre>
           </div>
 
           <div class="code-block">
@@ -471,7 +471,7 @@
         <section class="doc-section" id="config-stores" data-keywords="config schema guild override MemoryConfigStore JsonFileConfigStore CachedConfigStore migration">
           <h2>Config Schemas &amp; Durable Stores</h2>
           <p>
-            Import durable stores from <code>lumenkit/stores</code> (or the root package). Wrap any
+            Import durable stores from <code>@watispro1/lumenkit/stores</code> (or the root package). Wrap any
             store in <code>CachedConfigStore</code> to avoid hitting disk or a database on every command.
           </p>
 
@@ -524,7 +524,7 @@
 
         <!-- Host Adapters (Interactive Accessible Tabs) -->
         <section class="doc-section" id="adapters" data-keywords="vanilla sapphire discordx necord nestjs custom host adapter">
-          <h2>Host Adapters (<code>lumenkit/adapters</code>)</h2>
+          <h2>Host Adapters (<code>@watispro1/lumenkit/adapters</code>)</h2>
           <p>
             All framework adapters are duck-typed with <strong>zero runtime imports</strong> of
             Sapphire, discordx, or Necord—keeping <code>discord.js</code> as your only required peer.
@@ -622,7 +622,7 @@ client.on(<span class="tok-str">'messageCreate'</span>, (m) =&gt; <span class="t
 
         <!-- Offline Testing -->
         <section class="doc-section" id="testing" data-keywords="vitest mock unit test offline createMockClient createMockSlashInteraction">
-          <h2>Offline Testing (<code>lumenkit/testing</code>)</h2>
+          <h2>Offline Testing (<code>@watispro1/lumenkit/testing</code>)</h2>
           <p>
             Test commands, autocomplete, context menus, buttons, select menus, modals, guards, and
             lifecycle hooks in milliseconds with zero network calls.

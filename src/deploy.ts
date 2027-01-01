@@ -21,6 +21,11 @@ export interface DeployCommandsOptions {
   readonly guildId?: string;
   /** Optional custom payload list; defaults to `manager.getSlashCommandPayloads()`. */
   readonly payloads?: readonly RESTPostAPIApplicationCommandsJSONBody[];
+  /**
+   * Additional host-bot command payloads merged with LumenKit's payloads before
+   * bulk-PUT deployment so host commands are not overwritten.
+   */
+  readonly extraPayloads?: readonly RESTPostAPIApplicationCommandsJSONBody[];
   /** Optional pre-configured `REST` instance (useful for custom retry/rate-limit config or tests). */
   readonly rest?: RestClientLike;
 }
@@ -37,17 +42,22 @@ export interface DeployCommandsResult {
 }
 
 /**
- * Deploys all slash and context menu command payloads registered in a
- * `LumenManager` to Discord's REST API (globally or to a single guild).
+ * Deploys slash and context menu command payloads registered in a `LumenManager`
+ * to Discord's REST API (globally or to a single guild).
  *
- * Uses `discord.js`'s built-in `REST` client which handles Discord rate limits
- * and `429 Retry-After` backoff automatically.
+ * **Warning:** Discord's bulk `PUT` endpoint replaces **all** application commands
+ * in the target scope. If your host bot registers its own commands outside
+ * LumenKit, pass them via `extraPayloads` (or deploy `manager.getSlashCommandPayloads()`
+ * through your host framework's own registration pipeline).
  */
 export async function deployCommands(
   manager: LumenManagerLike,
   options: DeployCommandsOptions,
 ): Promise<DeployCommandsResult> {
-  const payloads = options.payloads ?? manager.getSlashCommandPayloads();
+  const basePayloads = options.payloads ?? manager.getSlashCommandPayloads();
+  const payloads = options.extraPayloads
+    ? [...basePayloads, ...options.extraPayloads]
+    : [...basePayloads];
   let rest = options.rest;
 
   if (!rest) {

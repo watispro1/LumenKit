@@ -1,7 +1,5 @@
-#!/usr/bin/env node
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * Options for {@link scaffoldPlugin}.
@@ -112,18 +110,21 @@ describe('${sanitized} plugin', () => {
 }
 
 function printHelp(): void {
-  console.log(`LumenKit CLI
+  console.log(`LumenKit CLI (@watispro1/lumenkit)
 
 Usage:
-  lumenkit create-plugin <name> [--dir <path>]
+  npx @watispro1/lumenkit create-plugin <name> [--dir <path>]
 
 Examples:
-  npx lumenkit create-plugin welcome
-  npx lumenkit create-plugin mod-tools --dir ./src/plugins
+  npx @watispro1/lumenkit create-plugin welcome
+  npx @watispro1/lumenkit create-plugin mod-tools --dir ./src/plugins
 `);
 }
 
-async function main(argv: readonly string[]): Promise<void> {
+/**
+ * Executes the LumenKit CLI with the provided argument list.
+ */
+export async function runCli(argv: readonly string[]): Promise<void> {
   const [command, ...rest] = argv;
 
   if (!command || command === '-h' || command === '--help') {
@@ -156,14 +157,4 @@ async function main(argv: readonly string[]): Promise<void> {
   console.error(`Unknown command: "${command}"`);
   printHelp();
   process.exitCode = 1;
-}
-
-const isDirectExecution =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
-
-if (isDirectExecution) {
-  main(process.argv.slice(2)).catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
 }

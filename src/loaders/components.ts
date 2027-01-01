@@ -1,4 +1,5 @@
-import type { Interaction } from 'discord.js';
+import { MessageFlags, type Interaction } from 'discord.js';
+import { LumenError } from '../errors.js';
 import { buildGuardContextFromInteraction, runGuards } from '../guards/permissions.js';
 import { runInErrorBoundary } from '../utils/context.js';
 import type {
@@ -17,6 +18,10 @@ import type {
 
 interface RegisteredComponentEntry {
   readonly pluginName: string;
+  /** Stable identifier derived at registration (never dynamic runtime customId) for cooldown/rateLimit keys. */
+  readonly stableTargetName: string;
+  /** Unique collision key for exact string and codec matchers (`null` for RegExp). */
+  readonly collisionKey: string | null;
   readonly definition: ComponentDefinition<ComponentKind, Record<string, string | number | boolean>>;
   readonly pluginContext: PluginContext;
   readonly pluginGuards: readonly Guard[];
@@ -61,6 +66,39 @@ function resolveComponentKind(interaction: Interaction): {
   return null;
 }
 
+function deriveStableTargetName(
+  definition: ComponentDefinition<ComponentKind, Record<string, string | number | boolean>>,
+  index: number,
+): string {
+  if (definition.name && definition.name.trim().length > 0) {
+    return definition.name;
+  }
+  const matcher = definition.customId;
+  if (typeof matcher === 'string') {
+    return `${definition.kind}:prefix:${matcher}`;
+  }
+  if (matcher instanceof RegExp) {
+    return `${definition.kind}:regex:${matcher.source}`;
+  }
+  if (isCustomIdCodec(matcher)) {
+    return `${definition.kind}:codec:${matcher.prefix}:v${matcher.version}`;
+  }
+  return `${definition.kind}:idx:${index}`;
+}
+
+function deriveCollisionKey(
+  definition: ComponentDefinition<ComponentKind, Record<string, string | number | boolean>>,
+): string | null {
+  const matcher = definition.customId;
+  if (typeof matcher === 'string') {
+    return `${definition.kind}::str::${matcher}`;
+  }
+  if (isCustomIdCodec(matcher)) {
+    return `${definition.kind}::codec::${matcher.prefix}::v${matcher.version}`;
+  }
+  return null;
+}
+
 /**
  * Routes Discord button, select menu, and modal interactions to registered
  * plugin handlers using string prefixes, regular expressions, or typed
@@ -68,10 +106,11 @@ function resolveComponentKind(interaction: Interaction): {
  */
 export class ComponentLoader {
   private readonly entries: RegisteredComponentEntry[] = [];
+  private readonly collisionIndex = new Map<string, string>();
 
   constructor(private readonly options: ComponentLoaderOptions) {}
 
-  /** Registers all component handlers belonging to a plugin. */
+  /** Registers all component handlers belonging to a plugin, rejecting duplicate matchers. */
   registerPluginComponents(
     pluginName: string,
     components: readonly ComponentDefinition<ComponentKind, Record<string, string | number | boolean>>[],
@@ -79,21 +118,57 @@ export class ComponentLoader {
     pluginGuards: readonly Guard[],
     onPluginError?: (error: unknown, info: PluginErrorContext) => Promise<void> | void,
   ): void {
-    for (const definition of components) {
-      this.entries.push({
-        pluginName,
-        definition,
-        pluginContext,
-        pluginGuards,
-        onPluginError,
-      });
+    const addedKeys: string[] = [];
+    const startLen = this.entries.length;
+
+    try {
+      for (let i = 0; i < components.length; i++) {
+        const definition = components[i];
+        if (!definition) continue;
+
+        const collisionKey = deriveCollisionKey(definition);
+        if (collisionKey !== null) {
+          const existingOwner = this.collisionIndex.get(collisionKey);
+          if (existingOwner !== undefined) {
+            throw new LumenError({
+              code: 'COMPONENT_COLLISION',
+              pluginName,
+              phase: 'load',
+              target: collisionKey,
+              message: `LumenKit: component matcher "${collisionKey}" is already registered by plugin "${existingOwner}".`,
+            });
+          }
+          this.collisionIndex.set(collisionKey, pluginName);
+          addedKeys.push(collisionKey);
+        }
+
+        this.entries.push({
+          pluginName,
+          stableTargetName: deriveStableTargetName(definition, i),
+          collisionKey,
+          definition,
+          pluginContext,
+          pluginGuards,
+          onPluginError,
+        });
+      }
+    } catch (error) {
+      this.entries.length = startLen;
+      for (const k of addedKeys) {
+        this.collisionIndex.delete(k);
+      }
+      throw error;
     }
   }
 
   /** Unregisters all component handlers owned by `pluginName`. */
   unregisterPluginComponents(pluginName: string): void {
     for (let i = this.entries.length - 1; i >= 0; i--) {
-      if (this.entries[i]?.pluginName === pluginName) {
+      const entry = this.entries[i];
+      if (entry?.pluginName === pluginName) {
+        if (entry.collisionKey !== null) {
+          this.collisionIndex.delete(entry.collisionKey);
+        }
         this.entries.splice(i, 1);
       }
     }
@@ -117,6 +192,8 @@ export class ComponentLoader {
       if (typeof matcher === 'string') {
         matched = customId === matcher || customId.startsWith(`${matcher}:`);
       } else if (matcher instanceof RegExp) {
+        // Reset lastIndex so /g or /y regexes never alternate pass/fail
+        matcher.lastIndex = 0;
         const execResult = matcher.exec(customId);
         if (execResult) {
           matched = true;
@@ -132,7 +209,7 @@ export class ComponentLoader {
 
       if (!matched) continue;
 
-      const targetName = entry.definition.name ?? customId;
+      const targetName = entry.stableTargetName;
       const guardCtx = buildGuardContextFromInteraction(
         resolved.interaction,
         entry.pluginContext,
@@ -153,7 +230,15 @@ export class ComponentLoader {
 
       if (!guardRun.ok) return true;
       if (!guardRun.value.ok) {
-        await this.notifyGuardDenied(guardRun.value, guardCtx);
+        await runInErrorBoundary(
+          () => this.notifyGuardDenied(guardRun.value as Extract<GuardResult, { readonly ok: false }>, guardCtx),
+          {
+            info: { pluginName: entry.pluginName, phase: 'guard', target: targetName },
+            logger: entry.pluginContext.logger,
+            onPluginError: entry.onPluginError,
+            onManagerError: this.options.onManagerError,
+          },
+        );
         return true;
       }
 
@@ -194,7 +279,10 @@ export class ComponentLoader {
     }
 
     if (ctx.interaction && ctx.interaction.isRepliable()) {
-      const payload = { content: result.reason, ephemeral: result.ephemeral ?? true };
+      const ephemeral = result.ephemeral ?? true;
+      const payload = ephemeral
+        ? { content: result.reason, flags: MessageFlags.Ephemeral as const }
+        : { content: result.reason };
       if (ctx.interaction.replied || ctx.interaction.deferred) {
         await ctx.interaction.followUp(payload);
       } else {

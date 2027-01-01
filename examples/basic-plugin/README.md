@@ -8,5 +8,5 @@ A minimal LumenKit plugin demonstrating typed configuration, slash + prefix comm
    ```bash
    npm install
    ```
-2. Replace `'../../src/index.js'` imports in `plugin.ts` and `bot.ts` with `'lumenkit'`.
+2. Replace `'../../src/index.js'` imports in `plugin.ts` and `bot.ts` with `'@watispro1/lumenkit'`.
 3. Provide a Discord bot token and call `startBot(process.env.DISCORD_TOKEN!)`.

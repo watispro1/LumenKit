@@ -131,9 +131,11 @@ describe('runtime hardening, deployment, guards, and hot reload', () => {
 
     const sharedStoreMap = new Map<string, number>();
     const externalStore: CooldownStore = {
-      get: (k) => sharedStoreMap.get(k),
-      set: (k, v) => {
-        sharedStoreMap.set(k, v);
+      tryAcquire(k, durationMs) {
+        const exp = sharedStoreMap.get(k);
+        if (exp !== undefined && exp > 1_000) return exp - 1_000;
+        sharedStoreMap.set(k, 1_000 + durationMs);
+        return 0;
       },
     };
 

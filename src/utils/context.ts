@@ -1,5 +1,5 @@
 import type { Client } from 'discord.js';
-import { resolveConfig, validatePartialConfig } from '../config.js';
+import { resolveStoredConfig, validatePartialConfig } from '../config.js';
 import type {
   ConfigSchema,
   ConfigStore,
@@ -156,6 +156,27 @@ export function createPluginContext<TSchema extends ConfigSchema>(
   } = params;
   const scopedLogger = logger.child ? logger.child(pluginName) : logger;
   const shard = getShardInfo(client);
+  const guildLocks = new Map<string, Promise<void>>();
+
+  async function withGuildLock<T>(guildId: string, work: () => Promise<T>): Promise<T> {
+    const prev = guildLocks.get(guildId) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => current, () => current);
+    guildLocks.set(guildId, tail);
+
+    await prev.catch(() => {});
+    try {
+      return await work();
+    } finally {
+      release();
+      if (guildLocks.get(guildId) === tail) {
+        guildLocks.delete(guildId);
+      }
+    }
+  }
 
   return Object.freeze({
     pluginName,
@@ -172,10 +193,9 @@ export function createPluginContext<TSchema extends ConfigSchema>(
       if (!overrides) {
         return globalConfig;
       }
-      return resolveConfig(pluginName, schema, {
-        ...(globalConfig as Record<string, unknown>),
-        ...overrides,
-      });
+      return resolveStoredConfig(pluginName, schema, globalConfig, overrides, (msg) =>
+        scopedLogger.warn(msg),
+      );
     },
 
     async setGuildConfig(
@@ -183,17 +203,21 @@ export function createPluginContext<TSchema extends ConfigSchema>(
       overrides: Partial<InferConfig<TSchema>>,
     ): Promise<Readonly<InferConfig<TSchema>>> {
       const validated = validatePartialConfig(pluginName, schema, overrides as Record<string, unknown>);
-      const existing = (await configStore.get(pluginName, guildId)) ?? {};
-      const merged = { ...existing, ...validated };
-      await configStore.set(pluginName, guildId, merged);
-      return resolveConfig(pluginName, schema, {
-        ...(globalConfig as Record<string, unknown>),
-        ...merged,
+      return withGuildLock(guildId, async () => {
+        const existing = (await configStore.get(pluginName, guildId)) ?? {};
+        const merged = { ...existing, ...validated };
+        const resolved = resolveStoredConfig(pluginName, schema, globalConfig, merged, (msg) =>
+          scopedLogger.warn(msg),
+        );
+        await configStore.set(pluginName, guildId, merged);
+        return resolved;
       });
     },
 
     async resetGuildConfig(guildId: string): Promise<void> {
-      await configStore.delete(pluginName, guildId);
+      await withGuildLock(guildId, async () => {
+        await configStore.delete(pluginName, guildId);
+      });
     },
 
     getService<TService>(key: string | import('./services.js').ServiceToken<TService>): TService | undefined {

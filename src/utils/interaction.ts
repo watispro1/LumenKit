@@ -1,8 +1,9 @@
-import type {
-  InteractionEditReplyOptions,
-  InteractionReplyOptions,
-  MessagePayload,
-  RepliableInteraction,
+import {
+  MessageFlags,
+  type InteractionEditReplyOptions,
+  type InteractionReplyOptions,
+  type MessagePayload,
+  type RepliableInteraction,
 } from 'discord.js';
 
 /** Discord REST error code for an expired or unknown interaction (3-second window exceeded). */
@@ -54,12 +55,14 @@ export async function safeReply(
 export interface DeferAndRunOptions {
   /** Whether the deferred reply should be ephemeral (defaults to `false`). */
   readonly ephemeral?: boolean;
+  /** Fallback error message sent if `work()` throws so users are not stuck on "thinking...". */
+  readonly errorMessage?: string;
 }
 
 /**
  * Immediately defers an interaction to beat Discord's 3-second acknowledgement
  * timeout, runs async `work()`, and sends the returned payload via {@link safeReply}.
- * If `work()` returns `void` or `undefined`, no automatic reply is sent.
+ * If `work()` throws, sends a fallback error reply and rethrows the error.
  */
 export async function deferAndRun(
   interaction: RepliableInteraction,
@@ -68,7 +71,9 @@ export async function deferAndRun(
 ): Promise<boolean> {
   if (!interaction.deferred && !interaction.replied) {
     try {
-      await interaction.deferReply({ ephemeral: options?.ephemeral ?? false });
+      await interaction.deferReply(
+        options?.ephemeral ? { flags: MessageFlags.Ephemeral } : undefined,
+      );
     } catch (error) {
       const code =
         typeof error === 'object' && error !== null && 'code' in error
@@ -81,9 +86,17 @@ export async function deferAndRun(
     }
   }
 
-  const result = await work();
-  if (result === undefined) {
-    return true;
+  try {
+    const result = await work();
+    if (result === undefined) {
+      return true;
+    }
+    return await safeReply(interaction, result);
+  } catch (error) {
+    await safeReply(
+      interaction,
+      options?.errorMessage ?? 'Something went wrong while processing this request.',
+    ).catch(() => {});
+    throw error;
   }
-  return safeReply(interaction, result);
 }

@@ -83,15 +83,34 @@ console.log('Packed CJS consumer check: OK');
   );
   execFileSync('node', [join(consumerDir, 'test-cjs.cjs')], { cwd: consumerDir, stdio: 'inherit' });
 
-  // 5. Verify CLI executable from the packed tarball
-  const cliOut = execFileSync('node', [join(pkgInstallDir, 'dist', 'cli.mjs'), '--help'], {
+  // 5. Verify symlinked CLI bin (mirrors npm's node_modules/.bin/lumenkit symlink)
+  const binDir = join(consumerDir, 'node_modules', '.bin');
+  const binLink = join(binDir, 'lumenkit');
+  execFileSync('mkdir', ['-p', binDir]);
+  symlinkSync(join(pkgInstallDir, 'dist', 'bin.mjs'), binLink);
+
+  const cliHelp = execFileSync('node', [binLink, '--help'], {
     cwd: consumerDir,
     encoding: 'utf8',
   });
-  if (!cliOut.includes('create-plugin')) {
-    throw new Error('Packed CLI help output missing create-plugin');
+  if (!cliHelp.includes('create-plugin')) {
+    throw new Error('Packed symlinked CLI help output missing create-plugin');
   }
-  console.log('Packed CLI check: OK');
+
+  const scaffoldDir = join(consumerDir, 'scaffolded');
+  execFileSync('node', [binLink, 'create-plugin', 'welcome', '--dir', scaffoldDir], {
+    cwd: consumerDir,
+    stdio: 'inherit',
+  });
+
+  const { existsSync } = await import('node:fs');
+  if (
+    !existsSync(join(scaffoldDir, 'welcome.plugin.ts')) ||
+    !existsSync(join(scaffoldDir, 'welcome.plugin.test.ts'))
+  ) {
+    throw new Error('Packed symlinked CLI failed to create scaffolded plugin files.');
+  }
+  console.log('Packed symlinked CLI check: OK');
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

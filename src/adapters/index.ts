@@ -16,7 +16,7 @@ const clientManagers = new WeakMap<Client, LumenManager>();
  */
 export function getLumenManager(client: Client, options?: LumenManagerOptions): LumenManager {
   let manager = clientManagers.get(client);
-  if (!manager) {
+  if (!manager || !manager.isAttached) {
     manager = new LumenManager(client, options).attach();
     clientManagers.set(client, manager);
   }
@@ -91,7 +91,7 @@ export interface SapphireLumenPluginDescriptor {
  * @example
  * ```ts
  * import { SapphireClient } from '@sapphire/framework';
- * import { createSapphirePlugin } from 'lumenkit/adapters';
+ * import { createSapphirePlugin } from '@watispro1/lumenkit/adapters';
  *
  * const lumenSapphire = createSapphirePlugin([myPlugin], { prefix: '!' });
  * // Call lumenSapphire.preLogin.call(client) before client.login(token)
@@ -170,7 +170,7 @@ export interface NecordProviderDescriptor {
  * @example
  * ```ts
  * import { Client } from 'discord.js';
- * import { createNecordProvider } from 'lumenkit/adapters';
+ * import { createNecordProvider } from '@watispro1/lumenkit/adapters';
  *
  * @Module({
  *   providers: [createNecordProvider(Client, [myPlugin], { prefix: '!' })],

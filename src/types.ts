@@ -333,6 +333,11 @@ export interface GuardContext<TConfig extends Record<string, unknown> = Record<s
 export interface Guard<TConfig extends Record<string, unknown> = Record<string, unknown>> {
   /** Descriptive guard name used in diagnostics and error logs. */
   readonly name: string;
+  /**
+   * When true, this guard runs after all non-deferred guards pass and is skipped
+   * on autocomplete interactions (used by `cooldown` and `rateLimit`).
+   */
+  readonly deferred?: boolean;
   /** Evaluates whether execution may proceed. */
   check(ctx: GuardContext<TConfig>): Promise<GuardResult> | GuardResult;
 }

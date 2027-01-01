@@ -7,6 +7,7 @@ export default defineConfig({
     'stores/index': 'src/stores/index.ts',
     testing: 'src/testing.ts',
     cli: 'src/cli.ts',
+    bin: 'src/bin.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

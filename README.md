@@ -21,13 +21,13 @@ LumenKit is **not** a replacement for full bot frameworks like Sapphire or disco
 - **Commands, Events & Components** — Slash commands (with `autocomplete`), User & Message Context Menus, prefix commands (with aliases and optional mention-as-prefix), `ClientEvents` + custom plugin event bus, and buttons / select menus / modals.
 - **Typed `customId` Codecs** — Versioned, Discord-safe (≤ 100 chars) parameter encoding and parsing via `createCustomIdCodec`.
 - **Middleware Guards** — Composable preconditions (`guildOnly`, `nsfwOnly`, `ownerOnly`, `requirePermissions`, `requireBotPermissions`, `requireRole`, `requireChannel`, `cooldown`, `rateLimit`) with silent deny, plugin-level defaults (`skipPluginGuards` opt-out), and injectable stores for sharded bots.
-- **Validated Config & Durable Stores** — Declarative schema with defaults, constraints, custom validators, per-guild overrides, plus `MemoryConfigStore`, atomic `JsonFileConfigStore` (with schema version migrations & bulk ops), and TTL `CachedConfigStore` (`lumenkit/stores`).
+- **Validated Config & Durable Stores** — Declarative schema with defaults, constraints, custom validators, per-guild overrides, plus `MemoryConfigStore`, atomic `JsonFileConfigStore` (with schema version migrations & bulk ops), and TTL `CachedConfigStore` (`@watispro1/lumenkit/stores`).
 - **Command Deployment Helper** — `deployCommands()` pushes `getSlashCommandPayloads()` globally or per-guild via Discord REST.
 - **Isolated Error Boundaries** — Plugin failures are caught per phase (`load`, `ready`, `unload`, `command`, `autocomplete`, `component`, `event`, `guard`) without crashing the host bot.
 - **i18n Ready** — Zero-dependency translator with `{{var}}` interpolation, fallback locales, and Discord `LocalizationMap` generation.
-- **Dev-Mode Hot Reload & CLI Scaffolder** — `createHotReloader()` with automatic rollback on failure, plus `npx lumenkit create-plugin <name>`.
+- **Dev-Mode Hot Reload & CLI Scaffolder** — `createHotReloader()` with automatic rollback on failure, plus `npx @watispro1/lumenkit create-plugin <name>`.
 - **Zero Side-Effects & Zero Runtime Dependencies** — `discord.js` is the only required peer dependency. Dual ESM + CJS build.
-- **Offline Unit Testing** — Built-in `lumenkit/testing` mocks to test plugins with zero Discord connection.
+- **Offline Unit Testing** — Built-in `@watispro1/lumenkit/testing` mocks to test plugins with zero Discord connection.
 
 ## Installation
 
@@ -42,7 +42,7 @@ Requires **Node.js ≥ 20** (22+ recommended) and **discord.js ≥ 14.16.0**.
 ### 1. Scaffold or Define a Plugin
 
 ```bash
-npx lumenkit create-plugin welcome --dir ./src/plugins
+npx @watispro1/lumenkit create-plugin welcome --dir ./src/plugins
 ```
 
 Or define one directly:
@@ -161,7 +161,7 @@ Guards return `{ ok: true }` or `{ ok: false, reason, code?, retryAfterMs?, ephe
 - **`PrefixCommandContext<TConfig>`**: `message`, `args`, `invokedAs`, `prefix`, `plugin`, `t(key, params?)`.
 - **`ComponentContext<TKind, TParams, TConfig>`**: `interaction`, `params`, `match?`, `plugin`, `t(key, params?)`.
 
-## Host Adapters (`lumenkit/adapters`)
+## Host Adapters (`@watispro1/lumenkit/adapters`)
 
 - **Vanilla `discord.js`:** `createLumen(client, options)` or `registerPlugin(client, plugin)`
 - **Sapphire (`@sapphire/framework`):** `createSapphirePlugin([plugin], options)` (`preLogin` / `postLogin`)
@@ -174,7 +174,7 @@ Guards return `{ ok: true }` or `{ ok: false, reason, code?, retryAfterMs?, ephe
 - [examples/basic-plugin](./examples/basic-plugin) — Starter greeting plugin with slash + prefix commands, typed button, i18n, and guards.
 - [examples/moderation-plugin](./examples/moderation-plugin) — Realistic moderation plugin with autocomplete, message context menu, typed modal, permission guards, and custom events.
 
-## Offline Unit Testing (`lumenkit/testing`)
+## Offline Unit Testing (`@watispro1/lumenkit/testing`)
 
 ```ts
 import { createLumen } from '@watispro1/lumenkit';

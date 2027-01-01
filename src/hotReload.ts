@@ -1,5 +1,5 @@
 import { watch, type FSWatcher } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isLumenPlugin } from './definePlugin.js';
 import type { LumenManager } from './manager.js';
@@ -20,6 +20,13 @@ export interface HotReloaderOptions {
 /**
  * Dev-mode file watcher that hot-reloads LumenKit plugins from disk using
  * cache-busted ESM dynamic imports.
+ *
+ * Watches the parent directory (filtering by filename) so atomic rename-style
+ * editor saves continue triggering reloads reliably.
+ *
+ * **Note:** Watching `.ts` files requires a TypeScript-capable Node loader
+ * (e.g. `tsx`, `ts-node`, or Node 22+ `--experimental-strip-types`). Helper
+ * modules imported by the plugin remain in Node's ESM module cache.
  */
 export interface HotReloader {
   /** Starts watching a plugin module file and registers it if not yet loaded. */
@@ -56,11 +63,17 @@ export function createHotReloader(
   options: HotReloaderOptions = {},
 ): HotReloader {
   const debounceMs = options.debounceMs ?? 150;
-  const watchers = new Map<string, { watcher: FSWatcher; timer?: ReturnType<typeof setTimeout>; pluginName: string }>();
+  const watchers = new Map<
+    string,
+    { watcher: FSWatcher; timer?: ReturnType<typeof setTimeout>; pluginName: string }
+  >();
 
   return {
     async watchFile(filePath: string, exportName?: string): Promise<string> {
       const absolutePath = resolve(filePath);
+      const dir = dirname(absolutePath);
+      const targetName = basename(absolutePath);
+
       const initialPlugin = await importFreshPlugin(absolutePath, exportName);
 
       if (manager.hasPlugin(initialPlugin.name)) {
@@ -77,7 +90,11 @@ export function createHotReloader(
 
       const state: { watcher: FSWatcher; timer?: ReturnType<typeof setTimeout>; pluginName: string } = {
         pluginName: initialPlugin.name,
-        watcher: watch(absolutePath, () => {
+        // Watch parent directory so atomic rename-style editor saves don't sever the watcher
+        watcher: watch(dir, (_eventType, filename) => {
+          if (filename !== null && filename !== targetName) {
+            return;
+          }
           if (state.timer) clearTimeout(state.timer);
           state.timer = setTimeout(() => {
             void (async () => {

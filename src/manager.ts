@@ -123,15 +123,21 @@ export class LumenManager implements LumenManagerLike {
     });
 
     this.interactionListener = (interaction: Interaction) => {
-      void this.handleInteraction(interaction);
+      this.handleInteraction(interaction).catch((error: unknown) => {
+        this.logger.error('Unhandled error in interaction dispatch', error);
+      });
     };
 
     this.messageListener = (message: Message) => {
-      void this.handleMessage(message);
+      this.handleMessage(message).catch((error: unknown) => {
+        this.logger.error('Unhandled error in message dispatch', error);
+      });
     };
 
     this.readyListener = () => {
-      void this.notifyReady();
+      this.notifyReady().catch((error: unknown) => {
+        this.logger.error('Unhandled error in ready dispatch', error);
+      });
     };
   }
 
@@ -176,7 +182,9 @@ export class LumenManager implements LumenManagerLike {
     this.client.on('messageCreate', this.messageListener);
 
     if (typeof this.client.isReady === 'function' && this.client.isReady()) {
-      void this.notifyReady();
+      this.notifyReady().catch((error: unknown) => {
+        this.logger.error('Unhandled error in ready dispatch', error);
+      });
     } else {
       this.client.once('ready', this.readyListener);
     }
@@ -205,11 +213,13 @@ export class LumenManager implements LumenManagerLike {
   /**
    * Registers and loads a {@link LumenPlugin} with optional configuration overrides.
    * Serialized per plugin name; validates sibling `dependencies` and config schema.
+   * If `onLoad` throws, the plugin is unregistered, marked `'failed'`, and this
+   * method rejects with a `PLUGIN_INITIALIZATION_FAILED` {@link LumenError}.
    */
   async register<TSchema extends ConfigSchema>(
     plugin: LumenPlugin<TSchema>,
     options?: RegisterPluginOptions<TSchema>,
-  ): Promise<PluginContext<Record<string, unknown>>> {
+  ): Promise<PluginContext<import('./types.js').InferConfig<TSchema>>> {
     if (!isLumenPlugin(plugin)) {
       throw new LumenError({
         code: 'PLUGIN_INVALID',
@@ -251,10 +261,26 @@ export class LumenManager implements LumenManagerLike {
     }
   }
 
+  private validateDependentsCompatibility(pluginName: string, nextVersion: string): void {
+    for (const other of this.plugins.values()) {
+      if (other.name === pluginName) continue;
+      const requiredRange = other.dependencies[pluginName];
+      if (requiredRange !== undefined && !satisfiesSemver(nextVersion, requiredRange)) {
+        throw new LumenError({
+          code: 'PLUGIN_DEPENDENCY_VERSION_MISMATCH',
+          pluginName,
+          phase: 'load',
+          target: other.name,
+          message: `LumenKit: cannot reload "${pluginName}" to v${nextVersion} because plugin "${other.name}" requires "${requiredRange}".`,
+        });
+      }
+    }
+  }
+
   private async registerUnlocked<TSchema extends ConfigSchema>(
     plugin: LumenPlugin<TSchema>,
     options?: RegisterPluginOptions<TSchema>,
-  ): Promise<PluginContext<Record<string, unknown>>> {
+  ): Promise<PluginContext<import('./types.js').InferConfig<TSchema>>> {
     if (this.plugins.has(plugin.name)) {
       throw new LumenError({
         code: 'PLUGIN_ALREADY_REGISTERED',
@@ -362,7 +388,7 @@ export class LumenManager implements LumenManagerLike {
         runReady: plugin.onReady ? () => plugin.onReady!(context) : undefined,
         runUnload: plugin.onUnload ? () => plugin.onUnload!(context) : undefined,
         onPluginError,
-        rollback: () => this.registerUnlocked(plugin, options),
+        rollback: () => this.registerUnlocked(plugin, options) as Promise<PluginContext<Record<string, unknown>>>,
         state: 'registering',
         readyFired: false,
       };
@@ -378,10 +404,16 @@ export class LumenManager implements LumenManagerLike {
         });
 
         if (!loadResult.ok) {
-          record.state = 'failed';
-          record.lastError = loadResult.error;
+          // Clean up commands/components/events/disposer/services so failed plugins do not stay live
+          await this.cleanupFailedPlugin(record);
           this.pluginStates.set(plugin.name, 'failed');
-          return typedContext;
+          throw new LumenError({
+            code: 'PLUGIN_INITIALIZATION_FAILED',
+            pluginName: plugin.name,
+            phase: 'load',
+            cause: loadResult.error,
+            message: `LumenKit: plugin "${plugin.name}" failed during onLoad().`,
+          });
         }
       }
 
@@ -394,13 +426,29 @@ export class LumenManager implements LumenManagerLike {
       }
 
       this.logger.info(`Registered plugin "${plugin.name}" v${plugin.version}`);
-      return typedContext;
+      return context;
     } catch (error) {
-      if (!this.plugins.has(plugin.name)) {
+      if (!this.plugins.has(plugin.name) && this.pluginStates.get(plugin.name) !== 'failed') {
         this.pluginStates.set(plugin.name, 'unloaded');
       }
       throw error;
     }
+  }
+
+  private async cleanupFailedPlugin(record: LoadedPluginRecord): Promise<void> {
+    const pluginName = record.name;
+    await record.disposer.disposeAll();
+    for (const [serviceKey, owner] of this.serviceOwners) {
+      if (owner === pluginName) {
+        this.services.delete(serviceKey);
+        this.serviceOwners.delete(serviceKey);
+      }
+    }
+    this.commands.unregisterPluginCommands(pluginName);
+    this.components.unregisterPluginComponents(pluginName);
+    this.events.unregisterPluginEvents(pluginName);
+    this.plugins.delete(pluginName);
+    record.state = 'failed';
   }
 
   /**
@@ -485,15 +533,15 @@ export class LumenManager implements LumenManagerLike {
 
   /**
    * Staged hot-reload of an existing plugin:
-   * 1. Pre-validates replacement plugin, dependencies, and config BEFORE unloading the old plugin.
+   * 1. Pre-validates replacement plugin, dependencies, dependents' semver ranges, and config BEFORE unloading.
    * 2. Unloads the previous plugin and registers `nextPlugin`.
-   * 3. If registration fails, restores the previous plugin; if rollback itself fails, throws `PLUGIN_ROLLBACK_FAILED`.
+   * 3. If registration or `onLoad()` fails, restores the previous plugin; if rollback fails, throws `PLUGIN_ROLLBACK_FAILED`.
    */
   async reload<TSchema extends ConfigSchema>(
     pluginName: string,
     nextPlugin: LumenPlugin<TSchema>,
     options?: RegisterPluginOptions<TSchema>,
-  ): Promise<PluginContext<Record<string, unknown>>> {
+  ): Promise<PluginContext<import('./types.js').InferConfig<TSchema>>> {
     if (!isLumenPlugin(nextPlugin)) {
       throw new LumenError({
         code: 'PLUGIN_INVALID',
@@ -514,6 +562,7 @@ export class LumenManager implements LumenManagerLike {
 
       // Stage 1: pre-validate before touching the currently running plugin
       this.validateDependencies(nextPlugin.name, nextPlugin.dependencies, pluginName);
+      this.validateDependentsCompatibility(pluginName, nextPlugin.version);
       resolveConfig(
         nextPlugin.name,
         nextPlugin.config,
@@ -614,7 +663,9 @@ export class LumenManager implements LumenManagerLike {
 
   /** Emits a custom event on the LumenKit plugin bus. */
   emitCustomEvent(event: string, payload?: unknown): void {
-    void this.events.emitCustomEvent(event, payload);
+    this.events.emitCustomEvent(event, payload).catch((error: unknown) => {
+      this.logger.error(`Unhandled error emitting custom event "${event}"`, error);
+    });
   }
 
   /** Emits a custom event and awaits all listeners (useful in tests and workflows). */

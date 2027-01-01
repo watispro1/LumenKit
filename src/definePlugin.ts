@@ -51,6 +51,20 @@ export function definePlugin<const TSchema extends ConfigSchema = Record<string,
   if (!options.name || options.name.trim().length === 0) {
     throw new Error('LumenKit: plugin "name" must be a non-empty string.');
   }
+  if (options.name.includes('::')) {
+    throw new Error(`LumenKit: plugin name "${options.name}" must not contain "::".`);
+  }
+
+  for (const cmd of options.commands ?? []) {
+    if (cmd.kind === 'slash' && cmd.builder) {
+      const builderJson = cmd.builder.toJSON();
+      if (builderJson.name !== cmd.name) {
+        throw new Error(
+          `LumenKit: slash command "${cmd.name}" in plugin "${options.name}" does not match builder name "${builderJson.name}".`,
+        );
+      }
+    }
+  }
 
   return Object.freeze({
     ...options,

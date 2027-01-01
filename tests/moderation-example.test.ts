@@ -49,8 +49,10 @@ describe('moderation example plugin & CLI scaffolder', () => {
     await lumen.register(moderationPlugin);
     await lumen.register(listenerPlugin);
 
-    // Autocomplete filters preset reasons
-    const auto = createMockAutocompleteInteraction('warn', 'reason', 'spam');
+    // Autocomplete filters preset reasons for authorized moderators
+    const auto = createMockAutocompleteInteraction('warn', 'reason', 'spam', {
+      memberPermissions: [PermissionFlagsBits.ModerateMembers],
+    });
     await lumen.handleInteraction(auto.interaction);
     expect(auto.responses[0]?.[0]?.value).toBe('Spamming or flooding chat');
 
@@ -59,7 +61,7 @@ describe('moderation example plugin & CLI scaffolder', () => {
       optionValues: { target: 'u-2', reason: 'Spam' },
     });
     await lumen.handleInteraction(denied.interaction);
-    expect(denied.replies[0]?.payload).toMatchObject({ ephemeral: true });
+    expect(denied.replies[0]?.payload).toMatchObject({ flags: 64 });
     expect(warnedEvents).toHaveLength(0);
 
     // /warn succeeds with ModerateMembers

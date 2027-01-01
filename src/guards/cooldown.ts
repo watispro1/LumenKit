@@ -4,23 +4,87 @@ import type { Guard, GuardContext } from '../types.js';
 export type CooldownScope = 'user' | 'guild' | 'channel' | 'global';
 
 /**
- * Pluggable persistence store for {@link cooldown} expirations (e.g. Redis for sharded bots).
+ * Atomic persistence store for {@link cooldown} (e.g. Redis `SET key 1 NX PX durationMs`).
+ *
+ * `tryAcquire` MUST be atomic so concurrent calls across shards or async I/O
+ * cannot both succeed.
  */
 export interface CooldownStore {
-  /** Returns the expiration timestamp (ms since epoch) for `key`, or `undefined`. */
-  get(key: string): Promise<number | undefined> | number | undefined;
-  /** Sets the expiration timestamp (ms since epoch) for `key`. */
-  set(key: string, expiresAt: number): Promise<void> | void;
+  /**
+   * Attempts to acquire the cooldown lock for `key` for `durationMs`.
+   * Returns `0` if acquired, or the remaining cooldown time in milliseconds (> 0) if active.
+   */
+  tryAcquire(key: string, durationMs: number): Promise<number> | number;
 }
 
 /**
- * Pluggable persistence store for {@link rateLimit} sliding-window timestamps.
+ * Atomic persistence store for {@link rateLimit} sliding windows.
  */
 export interface RateLimitStore {
-  /** Returns recorded request timestamps (ms since epoch) for `key`. */
-  get(key: string): Promise<readonly number[] | undefined> | readonly number[] | undefined;
-  /** Saves updated request timestamps for `key`. */
-  set(key: string, timestamps: readonly number[]): Promise<void> | void;
+  /**
+   * Attempts to consume one slot in a sliding window of `maxRequests` per `windowMs`.
+   * Returns `0` if allowed, or the retry delay in milliseconds (> 0) if rate-limited.
+   */
+  tryAcquire(key: string, maxRequests: number, windowMs: number): Promise<number> | number;
+}
+
+/**
+ * Creates a synchronous, race-free in-memory {@link CooldownStore}.
+ */
+export function createMemoryCooldownStore(now: () => number = Date.now): CooldownStore {
+  const expirations = new Map<string, number>();
+
+  return {
+    tryAcquire(key: string, durationMs: number): number {
+      const currentTime = now();
+      const expiresAt = expirations.get(key);
+      if (expiresAt !== undefined && expiresAt > currentTime) {
+        return expiresAt - currentTime;
+      }
+
+      expirations.set(key, currentTime + durationMs);
+      if (expirations.size > 1000) {
+        for (const [k, val] of expirations) {
+          if (val <= currentTime) expirations.delete(k);
+        }
+      }
+      return 0;
+    },
+  };
+}
+
+/**
+ * Creates a synchronous, race-free in-memory {@link RateLimitStore}.
+ */
+export function createMemoryRateLimitStore(now: () => number = Date.now): RateLimitStore {
+  const buckets = new Map<string, number[]>();
+
+  return {
+    tryAcquire(key: string, maxRequests: number, windowMs: number): number {
+      const currentTime = now();
+      const cutoff = currentTime - windowMs;
+      const existing = buckets.get(key) ?? [];
+      const active = existing.filter((ts) => ts > cutoff);
+
+      if (active.length >= maxRequests) {
+        buckets.set(key, active);
+        const oldest = active[0] ?? currentTime;
+        return Math.max(1, oldest + windowMs - currentTime);
+      }
+
+      active.push(currentTime);
+      buckets.set(key, active);
+
+      if (buckets.size > 1000) {
+        for (const [k, list] of buckets) {
+          if (list.length === 0 || (list[list.length - 1] ?? 0) <= cutoff) {
+            buckets.delete(k);
+          }
+        }
+      }
+      return 0;
+    },
+  };
 }
 
 /**
@@ -35,7 +99,7 @@ export interface CooldownOptions {
   readonly bypassOwners?: boolean;
   /** Optional custom denial message formatter. */
   readonly message?: (retryAfterMs: number) => string;
-  /** Optional external store for sharing cooldown state across shards/processes. */
+  /** Optional atomic store for sharing cooldown state across shards/processes. */
   readonly store?: CooldownStore;
   /** Injectable clock function for deterministic unit testing (defaults to `Date.now`). */
   readonly now?: () => number;
@@ -55,7 +119,7 @@ export interface RateLimitOptions {
   readonly bypassOwners?: boolean;
   /** Optional custom denial message formatter. */
   readonly message?: (retryAfterMs: number) => string;
-  /** Optional external store for sharing rate-limit state across shards/processes. */
+  /** Optional atomic store for sharing rate-limit state across shards/processes. */
   readonly store?: RateLimitStore;
   /** Injectable clock function for deterministic unit testing (defaults to `Date.now`). */
   readonly now?: () => number;
@@ -78,6 +142,9 @@ function resolveBucketKey(ctx: GuardContext, scope: CooldownScope): string {
 /**
  * Creates a cooldown guard that prevents repeated execution for `durationMs`
  * per user, guild, channel, or globally.
+ *
+ * Marked `deferred: true` so it only consumes a cooldown after all non-deferred
+ * guards (permissions, roles, channels, etc.) pass, and never burns on autocomplete.
  */
 export function cooldown<TConfig extends Record<string, unknown> = Record<string, unknown>>(
   options: CooldownOptions,
@@ -88,34 +155,20 @@ export function cooldown<TConfig extends Record<string, unknown> = Record<string
 
   const scope = options.scope ?? 'user';
   const bypassOwners = options.bypassOwners ?? false;
-  const now = options.now ?? Date.now;
-  const memoryMap = new Map<string, number>();
-  const store: CooldownStore = options.store ?? {
-    get: (k) => memoryMap.get(k),
-    set: (k, exp) => {
-      memoryMap.set(k, exp);
-      if (memoryMap.size > 1000) {
-        const current = now();
-        for (const [key, val] of memoryMap) {
-          if (val <= current) memoryMap.delete(key);
-        }
-      }
-    },
-  };
+  const store = options.store ?? createMemoryCooldownStore(options.now ?? Date.now);
 
   return {
     name: `cooldown(${options.durationMs}ms/${scope})`,
+    deferred: true,
     async check(ctx) {
       if (bypassOwners && ctx.plugin.manager.ownerIds.includes(ctx.userId)) {
         return { ok: true };
       }
 
-      const currentTime = now();
       const key = resolveBucketKey(ctx, scope);
-      const expiresAt = await store.get(key);
+      const retryAfterMs = await store.tryAcquire(key, options.durationMs);
 
-      if (expiresAt !== undefined && expiresAt > currentTime) {
-        const retryAfterMs = expiresAt - currentTime;
+      if (retryAfterMs > 0) {
         const seconds = Math.ceil(retryAfterMs / 1000);
         const reason = options.message
           ? options.message(retryAfterMs)
@@ -129,7 +182,6 @@ export function cooldown<TConfig extends Record<string, unknown> = Record<string
         };
       }
 
-      await store.set(key, currentTime + options.durationMs);
       return { ok: true };
     },
   };
@@ -138,6 +190,9 @@ export function cooldown<TConfig extends Record<string, unknown> = Record<string
 /**
  * Creates a sliding-window rate-limit guard allowing at most `maxRequests`
  * executions per `windowMs`.
+ *
+ * Marked `deferred: true` so it only consumes a slot after all non-deferred
+ * guards pass, and never burns on autocomplete.
  */
 export function rateLimit<TConfig extends Record<string, unknown> = Record<string, unknown>>(
   options: RateLimitOptions,
@@ -151,44 +206,24 @@ export function rateLimit<TConfig extends Record<string, unknown> = Record<strin
 
   const scope = options.scope ?? 'user';
   const bypassOwners = options.bypassOwners ?? false;
-  const now = options.now ?? Date.now;
-  const memoryMap = new Map<string, readonly number[]>();
-  const store: RateLimitStore = options.store ?? {
-    get: (k) => memoryMap.get(k),
-    set: (k, list) => {
-      memoryMap.set(k, list);
-      if (memoryMap.size > 1000) {
-        const cutoff = now() - options.windowMs;
-        for (const [key, val] of memoryMap) {
-          if (val.length === 0 || (val[val.length - 1] ?? 0) <= cutoff) {
-            memoryMap.delete(key);
-          }
-        }
-      }
-    },
-  };
+  const store = options.store ?? createMemoryRateLimitStore(options.now ?? Date.now);
 
   return {
     name: `rateLimit(${options.maxRequests}/${options.windowMs}ms/${scope})`,
+    deferred: true,
     async check(ctx) {
       if (bypassOwners && ctx.plugin.manager.ownerIds.includes(ctx.userId)) {
         return { ok: true };
       }
 
-      const currentTime = now();
-      const cutoff = currentTime - options.windowMs;
       const key = resolveBucketKey(ctx, scope);
-      const existing = (await store.get(key)) ?? [];
-      const timestamps = existing.filter((ts) => ts > cutoff);
+      const retryAfterMs = await store.tryAcquire(key, options.maxRequests, options.windowMs);
 
-      if (timestamps.length >= options.maxRequests) {
-        const oldest = timestamps[0] ?? currentTime;
-        const retryAfterMs = Math.max(1, oldest + options.windowMs - currentTime);
+      if (retryAfterMs > 0) {
         const seconds = Math.ceil(retryAfterMs / 1000);
         const reason = options.message
           ? options.message(retryAfterMs)
           : `Rate limit exceeded. Try again in ${seconds}s.`;
-        await store.set(key, timestamps);
         return {
           ok: false,
           reason,
@@ -198,7 +233,6 @@ export function rateLimit<TConfig extends Record<string, unknown> = Record<strin
         };
       }
 
-      await store.set(key, [...timestamps, currentTime]);
       return { ok: true };
     },
   };
