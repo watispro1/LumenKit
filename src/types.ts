@@ -20,6 +20,7 @@ import type {
   UserContextMenuCommandInteraction,
   UserSelectMenuInteraction,
 } from 'discord.js';
+import type { ServiceToken } from './utils/services.js';
 
 // ---------------------------------------------------------------------------
 // Configuration Schema & Inference
@@ -601,11 +602,30 @@ export interface PluginContext<TConfig extends Record<string, unknown> = Record<
   /** Sharding metadata for the attached client. */
   readonly shard: ShardInfo;
   /** Retrieves a shared service registered by any plugin or the host. */
-  getService<TService>(name: string): TService | undefined;
-  /** Registers a shared service under `name`. */
-  registerService<TService>(name: string, service: TService): void;
+  getService<TService>(key: string | ServiceToken<TService>): TService | undefined;
+  /** Registers a shared service under a string key or typed {@link ServiceToken}. */
+  registerService<TService>(key: string | ServiceToken<TService>, service: TService): void;
   /** Emits a custom event on the LumenKit event bus. */
   emit(event: string, payload?: unknown): void;
+}
+
+/**
+ * Structured metadata snapshot for a registered plugin returned by `manager.inspect()`.
+ */
+export interface PluginInspection {
+  readonly name: string;
+  readonly version: string;
+  readonly description?: string;
+  readonly ready: boolean;
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly commands: {
+    readonly slash: readonly string[];
+    readonly user: readonly string[];
+    readonly message: readonly string[];
+    readonly prefix: readonly string[];
+  };
+  readonly componentCount: number;
+  readonly eventCount: number;
 }
 
 /**
@@ -616,8 +636,9 @@ export interface LumenManagerLike {
   readonly ownerIds: readonly string[];
   hasPlugin(name: string): boolean;
   listPlugins(): readonly string[];
-  getService<TService>(name: string): TService | undefined;
-  registerService<TService>(name: string, service: TService): void;
+  inspect(): readonly PluginInspection[];
+  getService<TService>(key: string | ServiceToken<TService>): TService | undefined;
+  registerService<TService>(key: string | ServiceToken<TService>, service: TService): void;
   emitCustomEvent(event: string, payload?: unknown): void;
   getSlashCommandPayloads(): RESTPostAPIApplicationCommandsJSONBody[];
 }
@@ -632,6 +653,8 @@ export interface LumenPluginOptions<TSchema extends ConfigSchema = Record<string
   readonly version?: string;
   /** Human-readable summary of what the plugin provides. */
   readonly description?: string;
+  /** Optional sibling plugin dependencies mapped to semver ranges (e.g. `{ core: '^1.0.0' }`). */
+  readonly dependencies?: Readonly<Record<string, string>>;
   /** Typed configuration schema with defaults and validation rules. */
   readonly config?: TSchema;
   /** Commands registered by this plugin (slash, context menu, prefix). */

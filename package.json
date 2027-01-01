@@ -1,15 +1,19 @@
 {
-  "name": "lumenkit",
+  "name": "@watispro1/lumenkit",
   "version": "0.1.0",
-  "description": "Drop-in, type-safe modular plugin system for discord.js bots",
+  "description": "Drop-in, type-safe modular plugin system for discord.js v14 bots",
+  "author": "watispro1 (https://github.com/watispro1)",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "bin": {
-    "lumenkit": "./dist/cli.mjs"
+    "lumenkit": "dist/cli.mjs"
   },
   "exports": {
     ".": {

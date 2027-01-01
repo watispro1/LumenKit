@@ -202,7 +202,7 @@
           </div>
 
           <div class="install-bar">
-            <code id="install-cmd" class="install-cmd">npm install lumenkit discord.js</code>
+            <code id="install-cmd" class="install-cmd">npm install @watispro1/lumenkit discord.js</code>
             <button type="button" class="copy-btn" data-copy-target="install-cmd">Copy</button>
           </div>
 
@@ -261,7 +261,7 @@
   defineComponent,
   definePlugin,
   guildOnly,
-} <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+} <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 
 <span class="tok-kw">const</span> waveId = createCustomIdCodec(<span class="tok-str">'hello/wave'</span>, { count: <span class="tok-str">'number'</span> });
 
@@ -480,7 +480,7 @@
               <span>Durable Atomic JSON Store + TTL Cache</span>
               <button type="button" class="copy-btn">Copy</button>
             </div>
-            <pre><code><span class="tok-kw">import</span> { CachedConfigStore, JsonFileConfigStore } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/stores'</span>;
+            <pre><code><span class="tok-kw">import</span> { CachedConfigStore, JsonFileConfigStore } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit/stores'</span>;
 
 <span class="tok-kw">const</span> configStore = <span class="tok-kw">new</span> CachedConfigStore({
   ttlMs: <span class="tok-num">60_000</span>,
@@ -512,7 +512,7 @@
               <span>deploy.ts</span>
               <button type="button" class="copy-btn">Copy</button>
             </div>
-            <pre><code><span class="tok-kw">import</span> { deployCommands } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+            <pre><code><span class="tok-kw">import</span> { deployCommands } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 
 <span class="tok-kw">await</span> deployCommands(lumen, {
   token: process.env.DISCORD_TOKEN!,
@@ -545,7 +545,7 @@
                   <div class="code-block">
                     <div class="code-header"><span>vanilla.ts</span><button type="button" class="copy-btn">Copy</button></div>
                     <pre><code><span class="tok-kw">import</span> { Client, GatewayIntentBits } <span class="tok-kw">from</span> <span class="tok-str">'discord.js'</span>;
-<span class="tok-kw">import</span> { createLumen } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+<span class="tok-kw">import</span> { createLumen } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 <span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
 <span class="tok-kw">const</span> client = <span class="tok-kw">new</span> Client({ intents: [GatewayIntentBits.Guilds] });
@@ -559,7 +559,7 @@
                 <div class="tabpanel-inner">
                   <div class="code-block">
                     <div class="code-header"><span>sapphire.ts</span><button type="button" class="copy-btn">Copy</button></div>
-                    <pre><code><span class="tok-kw">import</span> { createSapphirePlugin } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/adapters'</span>;
+                    <pre><code><span class="tok-kw">import</span> { createSapphirePlugin } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit/adapters'</span>;
 <span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
 <span class="tok-kw">const</span> lumenSapphire = createSapphirePlugin([helloPlugin], { prefix: <span class="tok-str">'!'</span> });
@@ -574,7 +574,7 @@
                 <div class="tabpanel-inner">
                   <div class="code-block">
                     <div class="code-header"><span>discordx.ts</span><button type="button" class="copy-btn">Copy</button></div>
-                    <pre><code><span class="tok-kw">import</span> { attachToDiscordx } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/adapters'</span>;
+                    <pre><code><span class="tok-kw">import</span> { attachToDiscordx } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit/adapters'</span>;
 <span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
 <span class="tok-com">// Coexists with @Slash / @On decorators; non-LumenKit interactions fall through</span>
@@ -589,7 +589,7 @@
                     <div class="code-header"><span>app.module.ts</span><button type="button" class="copy-btn">Copy</button></div>
                     <pre><code><span class="tok-kw">import</span> { Module } <span class="tok-kw">from</span> <span class="tok-str">'@nestjs/common'</span>;
 <span class="tok-kw">import</span> { Client } <span class="tok-kw">from</span> <span class="tok-str">'discord.js'</span>;
-<span class="tok-kw">import</span> { createNecordProvider } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/adapters'</span>;
+<span class="tok-kw">import</span> { createNecordProvider } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit/adapters'</span>;
 <span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
 <span class="tok-com">// Participates in NestJS onModuleDestroy() for clean plugin shutdown</span>
@@ -605,7 +605,7 @@
                 <div class="tabpanel-inner">
                   <div class="code-block">
                     <div class="code-header"><span>custom-host.ts</span><button type="button" class="copy-btn">Copy</button></div>
-                    <pre><code><span class="tok-kw">import</span> { LumenManager } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+                    <pre><code><span class="tok-kw">import</span> { LumenManager } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 
 <span class="tok-com">// Manual dispatch mode (without calling manager.attach())</span>
 <span class="tok-kw">const</span> manager = <span class="tok-kw">new</span> LumenManager(client, { prefix: <span class="tok-str">'!'</span> });
@@ -634,12 +634,12 @@ client.on(<span class="tok-str">'messageCreate'</span>, (m) =&gt; <span class="t
               <button type="button" class="copy-btn">Copy</button>
             </div>
             <pre><code><span class="tok-kw">import</span> { describe, expect, it } <span class="tok-kw">from</span> <span class="tok-str">'vitest'</span>;
-<span class="tok-kw">import</span> { createLumen } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+<span class="tok-kw">import</span> { createLumen } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 <span class="tok-kw">import</span> {
   createMockClient,
   createMockSlashInteraction,
   createSilentLogger,
-} <span class="tok-kw">from</span> <span class="tok-str">'lumenkit/testing'</span>;
+} <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit/testing'</span>;
 <span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./hello.plugin.js'</span>;
 
 describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
@@ -670,7 +670,7 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
               <span>dev.ts</span>
               <button type="button" class="copy-btn">Copy</button>
             </div>
-            <pre><code><span class="tok-kw">import</span> { createHotReloader } <span class="tok-kw">from</span> <span class="tok-str">'lumenkit'</span>;
+            <pre><code><span class="tok-kw">import</span> { createHotReloader } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 
 <span class="tok-kw">const</span> reloader = createHotReloader(lumen, {
   debounceMs: <span class="tok-num">150</span>,
@@ -683,7 +683,7 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
         </section>
 
         <!-- API Reference -->
-        <section class="doc-section" id="api" data-keywords="api reference exports PluginContext SlashCommandContext ComponentContext">
+        <section class="doc-section" id="api" data-keywords="api reference exports PluginContext SlashCommandContext ComponentContext safeReply deferAndRun createServiceToken inspect dependencies">
           <h2>API Reference</h2>
 
           <h3>Package Entrypoints</h3>
@@ -697,19 +697,19 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
               </thead>
               <tbody>
                 <tr>
-                  <td><code>lumenkit</code></td>
-                  <td><code>definePlugin</code>, <code>createLumen</code>, <code>LumenManager</code>, <code>deployCommands</code>, <code>createCustomIdCodec</code>, <code>createI18n</code>, <code>createHotReloader</code>, guards, config helpers</td>
+                  <td><code>@watispro1/lumenkit</code></td>
+                  <td><code>definePlugin</code>, <code>createLumen</code>, <code>LumenManager</code> (with <code>inspect()</code> &amp; semver <code>dependencies</code>), <code>deployCommands</code>, <code>createServiceToken</code>, <code>safeReply</code>, <code>deferAndRun</code>, <code>createCustomIdCodec</code>, <code>createI18n</code>, <code>createHotReloader</code>, guards, config helpers</td>
                 </tr>
                 <tr>
-                  <td><code>lumenkit/stores</code></td>
+                  <td><code>@watispro1/lumenkit/stores</code></td>
                   <td><code>JsonFileConfigStore</code>, <code>CachedConfigStore</code></td>
                 </tr>
                 <tr>
-                  <td><code>lumenkit/adapters</code></td>
+                  <td><code>@watispro1/lumenkit/adapters</code></td>
                   <td><code>registerPlugin</code>, <code>getLumenManager</code>, <code>createSapphirePlugin</code>, <code>attachToDiscordx</code>, <code>createNecordProvider</code>, <code>LUMEN_MANAGER_TOKEN</code></td>
                 </tr>
                 <tr>
-                  <td><code>lumenkit/testing</code></td>
+                  <td><code>@watispro1/lumenkit/testing</code></td>
                   <td><code>createMockClient</code>, <code>createMockSlashInteraction</code>, <code>createMockAutocompleteInteraction</code>, <code>createMockUserContextInteraction</code>, <code>createMockMessageContextInteraction</code>, <code>createMockButtonInteraction</code>, <code>createMockSelectInteraction</code>, <code>createMockModalInteraction</code>, <code>createMockMessage</code>, <code>createSilentLogger</code></td>
                 </tr>
               </tbody>

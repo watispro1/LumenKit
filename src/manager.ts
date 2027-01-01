@@ -11,6 +11,8 @@ import { ComponentLoader } from './loaders/components.js';
 import { EventLoader } from './loaders/events.js';
 import { createConsoleLogger, createPluginContext, runInErrorBoundary } from './utils/context.js';
 import { createI18n } from './utils/i18n.js';
+import { satisfiesSemver } from './utils/semver.js';
+import { resolveServiceKey, type ServiceToken } from './utils/services.js';
 import type {
   CommandDefinition,
   ComponentDefinition,
@@ -25,11 +27,23 @@ import type {
   LumenPlugin,
   PluginContext,
   PluginErrorContext,
+  PluginInspection,
   RegisterPluginOptions,
 } from './types.js';
 
 interface LoadedPluginRecord {
   readonly name: string;
+  readonly version: string;
+  readonly description?: string;
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly commands: {
+    readonly slash: readonly string[];
+    readonly user: readonly string[];
+    readonly message: readonly string[];
+    readonly prefix: readonly string[];
+  };
+  readonly componentCount: number;
+  readonly eventCount: number;
   readonly context: PluginContext;
   readonly initialConfig: Record<string, unknown> | undefined;
   readonly runReady?: () => Promise<void> | void;
@@ -137,7 +151,7 @@ export class LumenManager implements LumenManagerLike {
 
   /**
    * Detaches all LumenKit listeners from the Discord.js client and unloads all
-   * registered plugins cleanly.
+   * registered plugins cleanly (in reverse registration order).
    */
   async detach(): Promise<void> {
     if (this.attached) {
@@ -147,14 +161,15 @@ export class LumenManager implements LumenManagerLike {
       this.attached = false;
     }
 
-    for (const name of [...this.plugins.keys()]) {
-      await this.unregister(name);
+    for (const name of [...this.plugins.keys()].reverse()) {
+      await this.unregister(name, { force: true });
     }
     this.events.clear();
   }
 
   /**
    * Registers and loads a {@link LumenPlugin} with optional configuration overrides.
+   * Validates any declared sibling plugin `dependencies` against loaded versions.
    */
   async register<TSchema extends ConfigSchema>(
     plugin: LumenPlugin<TSchema>,
@@ -165,6 +180,23 @@ export class LumenManager implements LumenManagerLike {
     }
     if (this.plugins.has(plugin.name)) {
       throw new Error(`LumenKit: plugin "${plugin.name}" is already registered.`);
+    }
+
+    // Validate sibling plugin dependencies + semver ranges
+    if (plugin.dependencies) {
+      for (const [depName, range] of Object.entries(plugin.dependencies)) {
+        const depRecord = this.plugins.get(depName);
+        if (!depRecord) {
+          throw new Error(
+            `LumenKit: plugin "${plugin.name}" requires dependency "${depName}" (${range}), which is not registered.`,
+          );
+        }
+        if (!satisfiesSemver(depRecord.version, range)) {
+          throw new Error(
+            `LumenKit: plugin "${plugin.name}" requires "${depName}" satisfying "${range}", but found v${depRecord.version}.`,
+          );
+        }
+      }
     }
 
     const globalConfig = resolveConfig(
@@ -233,8 +265,20 @@ export class LumenManager implements LumenManagerLike {
       throw registrationError;
     }
 
+    const cmds = (plugin.commands ?? []) as unknown as readonly CommandDefinition[];
     const record: LoadedPluginRecord = {
       name: plugin.name,
+      version: plugin.version,
+      description: plugin.description,
+      dependencies: Object.freeze({ ...(plugin.dependencies ?? {}) }),
+      commands: Object.freeze({
+        slash: Object.freeze(cmds.filter((c) => c.kind === 'slash').map((c) => c.name)),
+        user: Object.freeze(cmds.filter((c) => c.kind === 'user').map((c) => c.name)),
+        message: Object.freeze(cmds.filter((c) => c.kind === 'message').map((c) => c.name)),
+        prefix: Object.freeze(cmds.filter((c) => c.kind === 'prefix').map((c) => c.name)),
+      }),
+      componentCount: plugin.components?.length ?? 0,
+      eventCount: plugin.events?.length ?? 0,
       context: typedContext,
       initialConfig: options?.config as Record<string, unknown> | undefined,
       runReady: plugin.onReady ? () => plugin.onReady!(context) : undefined,
@@ -267,10 +311,23 @@ export class LumenManager implements LumenManagerLike {
   /**
    * Unregisters a plugin by name, invoking its `onUnload` hook and cleaning up
    * all its commands, components, and event listeners.
+   *
+   * Throws if another loaded plugin depends on `pluginName` unless `{ force: true }` is passed.
    */
-  async unregister(pluginName: string): Promise<boolean> {
+  async unregister(pluginName: string, options?: { readonly force?: boolean }): Promise<boolean> {
     const record = this.plugins.get(pluginName);
     if (!record) return false;
+
+    if (!options?.force) {
+      const dependents = [...this.plugins.values()]
+        .filter((other) => other.name !== pluginName && pluginName in other.dependencies)
+        .map((other) => other.name);
+      if (dependents.length > 0) {
+        throw new Error(
+          `LumenKit: cannot unregister plugin "${pluginName}" because it is required by: ${dependents.join(', ')}.`,
+        );
+      }
+    }
 
     if (record.runUnload) {
       await runInErrorBoundary(() => record.runUnload!(), {
@@ -301,7 +358,7 @@ export class LumenManager implements LumenManagerLike {
   ): Promise<PluginContext<Record<string, unknown>>> {
     const previous = this.plugins.get(pluginName);
     if (previous) {
-      await this.unregister(pluginName);
+      await this.unregister(pluginName, { force: true });
     }
 
     try {
@@ -330,19 +387,38 @@ export class LumenManager implements LumenManagerLike {
     return [...this.plugins.keys()];
   }
 
+  /**
+   * Returns a structured metadata snapshot of all currently registered plugins.
+   * Useful for `/help` commands, admin dashboards, and startup diagnostics.
+   */
+  inspect(): readonly PluginInspection[] {
+    return [...this.plugins.values()].map((record) =>
+      Object.freeze({
+        name: record.name,
+        version: record.version,
+        description: record.description,
+        ready: record.readyFired,
+        dependencies: record.dependencies,
+        commands: record.commands,
+        componentCount: record.componentCount,
+        eventCount: record.eventCount,
+      }),
+    );
+  }
+
   /** Retrieves the runtime {@link PluginContext} for a registered plugin. */
   getPluginContext(name: string): PluginContext | undefined {
     return this.plugins.get(name)?.context;
   }
 
-  /** Registers a shared service accessible to all plugins via `ctx.getService(name)`. */
-  registerService<TService>(name: string, service: TService): void {
-    this.services.set(name, service);
+  /** Registers a shared service accessible to all plugins via `ctx.getService(key)`. */
+  registerService<TService>(key: string | ServiceToken<TService>, service: TService): void {
+    this.services.set(resolveServiceKey(key), service);
   }
 
   /** Retrieves a previously registered shared service. */
-  getService<TService>(name: string): TService | undefined {
-    return this.services.get(name) as TService | undefined;
+  getService<TService>(key: string | ServiceToken<TService>): TService | undefined {
+    return this.services.get(resolveServiceKey(key)) as TService | undefined;
   }
 
   /** Emits a custom event on the LumenKit plugin bus. */

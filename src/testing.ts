@@ -67,7 +67,7 @@ export function createMockClient(options: MockClientOptions = {}): Client & Even
 
 /** Recorded reply payload captured by mock interactions and messages. */
 export interface RecordedReply {
-  readonly method: 'reply' | 'followUp' | 'deferReply';
+  readonly method: 'reply' | 'editReply' | 'followUp' | 'deferReply';
   readonly payload: unknown;
 }
 
@@ -153,6 +153,11 @@ function buildBaseInteraction(options: MockInteractionBaseOptions) {
         replies.push({ method: 'reply', payload });
         return payload;
       },
+      async editReply(payload: unknown) {
+        replied = true;
+        replies.push({ method: 'editReply', payload });
+        return payload;
+      },
       async followUp(payload: unknown) {
         replies.push({ method: 'followUp', payload });
         return payload;
@@ -176,8 +181,7 @@ export function createMockSlashInteraction(
   const { base, replies } = buildBaseInteraction(options);
   const values = options.optionValues ?? {};
 
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     commandName,
     isChatInputCommand: () => true,
     options: {
@@ -186,7 +190,7 @@ export function createMockSlashInteraction(
       getInteger: (name: string) => (typeof values[name] === 'number' ? values[name] : null),
       getBoolean: (name: string) => (typeof values[name] === 'boolean' ? values[name] : null),
     },
-  };
+  });
 
   return { interaction: interaction as unknown as ChatInputCommandInteraction, replies };
 }
@@ -200,13 +204,12 @@ export function createMockUserContextInteraction(
   options: MockInteractionBaseOptions = {},
 ): { readonly interaction: UserContextMenuCommandInteraction; readonly replies: readonly RecordedReply[] } {
   const { base, replies } = buildBaseInteraction(options);
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     commandName,
     targetId: targetUserId,
     targetUser: { id: targetUserId, username: 'TargetUser' },
     isUserContextMenuCommand: () => true,
-  };
+  });
   return { interaction: interaction as unknown as UserContextMenuCommandInteraction, replies };
 }
 
@@ -218,11 +221,10 @@ export function createMockButtonInteraction(
   options: MockInteractionBaseOptions = {},
 ): { readonly interaction: ButtonInteraction; readonly replies: readonly RecordedReply[] } {
   const { base, replies } = buildBaseInteraction(options);
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     customId,
     isButton: () => true,
-  };
+  });
   return { interaction: interaction as unknown as ButtonInteraction, replies };
 }
 
@@ -235,12 +237,11 @@ export function createMockSelectInteraction(
   options: MockInteractionBaseOptions = {},
 ): { readonly interaction: StringSelectMenuInteraction; readonly replies: readonly RecordedReply[] } {
   const { base, replies } = buildBaseInteraction(options);
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     customId,
     values: [...selectedValues],
     isStringSelectMenu: () => true,
-  };
+  });
   return { interaction: interaction as unknown as StringSelectMenuInteraction, replies };
 }
 
@@ -253,8 +254,7 @@ export function createMockModalInteraction(
   options: MockInteractionBaseOptions = {},
 ): { readonly interaction: ModalSubmitInteraction; readonly replies: readonly RecordedReply[] } {
   const { base, replies } = buildBaseInteraction(options);
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     customId,
     fields: {
       getTextInputValue: (id: string) => {
@@ -264,7 +264,7 @@ export function createMockModalInteraction(
       },
     },
     isModalSubmit: () => true,
-  };
+  });
   return { interaction: interaction as unknown as ModalSubmitInteraction, replies };
 }
 
@@ -283,8 +283,7 @@ export function createMockAutocompleteInteraction(
   const { base } = buildBaseInteraction(options);
   const responses: Array<readonly ApplicationCommandOptionChoiceData[]> = [];
 
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     commandName,
     isRepliable: () => false,
     isAutocomplete: () => true,
@@ -295,7 +294,7 @@ export function createMockAutocompleteInteraction(
     async respond(choices: readonly ApplicationCommandOptionChoiceData[]) {
       responses.push([...choices]);
     },
-  };
+  });
 
   return { interaction: interaction as unknown as AutocompleteInteraction, responses };
 }
@@ -310,8 +309,7 @@ export function createMockMessageContextInteraction(
 ): { readonly interaction: MessageContextMenuCommandInteraction; readonly replies: readonly RecordedReply[] } {
   const { base, replies } = buildBaseInteraction(options);
   const targetId = options.targetMessageId ?? 'msg-1';
-  const interaction = {
-    ...base,
+  const interaction = Object.assign(base, {
     commandName,
     targetId,
     targetMessage: {
@@ -320,7 +318,7 @@ export function createMockMessageContextInteraction(
       author: { id: 'author-1', username: 'AuthorUser' },
     },
     isMessageContextMenuCommand: () => true,
-  };
+  });
   return { interaction: interaction as unknown as MessageContextMenuCommandInteraction, replies };
 }
 

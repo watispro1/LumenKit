@@ -32,7 +32,7 @@ LumenKit is **not** a replacement for full bot frameworks like Sapphire or disco
 ## Installation
 
 ```bash
-npm install lumenkit discord.js
+npm install @watispro1/lumenkit discord.js
 ```
 
 Requires **Node.js ≥ 20** (22+ recommended) and **discord.js ≥ 14.16.0**.
@@ -54,7 +54,7 @@ import {
   defineComponent,
   definePlugin,
   guildOnly,
-} from 'lumenkit';
+} from '@watispro1/lumenkit';
 
 const greetButton = createCustomIdCodec('hello/wave', {
   count: 'number',
@@ -105,7 +105,7 @@ import {
   JsonFileConfigStore,
   createLumen,
   deployCommands,
-} from 'lumenkit';
+} from '@watispro1/lumenkit';
 import { helloPlugin } from './helloPlugin.js';
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
@@ -177,13 +177,13 @@ Guards return `{ ok: true }` or `{ ok: false, reason, code?, retryAfterMs?, ephe
 ## Offline Unit Testing (`lumenkit/testing`)
 
 ```ts
-import { createLumen } from 'lumenkit';
+import { createLumen } from '@watispro1/lumenkit';
 import {
   createMockAutocompleteInteraction,
   createMockClient,
   createMockSlashInteraction,
   createSilentLogger,
-} from 'lumenkit/testing';
+} from '@watispro1/lumenkit/testing';
 import { helloPlugin } from './helloPlugin.js';
 
 const client = createMockClient({ ready: true });

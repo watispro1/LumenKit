@@ -42,7 +42,7 @@ export async function scaffoldPlugin(options: ScaffoldPluginOptions): Promise<Sc
   const testFile = join(dir, `${sanitized}.plugin.test.ts`);
 
   const pluginSource = `import { SlashCommandBuilder } from 'discord.js';
-import { cooldown, definePlugin, guildOnly } from 'lumenkit';
+import { cooldown, definePlugin, guildOnly } from '@watispro1/lumenkit';
 
 export const ${varName} = definePlugin({
   name: '${sanitized}',
@@ -88,8 +88,8 @@ export const ${varName} = definePlugin({
 `;
 
   const testSource = `import { describe, expect, it } from 'vitest';
-import { createLumen } from 'lumenkit';
-import { createMockClient, createMockSlashInteraction, createSilentLogger } from 'lumenkit/testing';
+import { createLumen } from '@watispro1/lumenkit';
+import { createMockClient, createMockSlashInteraction, createSilentLogger } from '@watispro1/lumenkit/testing';
 import { ${varName} } from './${sanitized}.plugin.js';
 
 describe('${sanitized} plugin', () => {

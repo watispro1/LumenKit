@@ -86,6 +86,24 @@ export {
   type ErrorBoundaryOptions,
 } from './utils/context.js';
 export { createI18n } from './utils/i18n.js';
+export {
+  createServiceToken,
+  resolveServiceKey,
+  SERVICE_TOKEN_SYMBOL,
+  type ServiceToken,
+} from './utils/services.js';
+export {
+  compareSemver,
+  parseSemver,
+  satisfiesSemver,
+  type ParsedSemver,
+} from './utils/semver.js';
+export {
+  deferAndRun,
+  safeReply,
+  type DeferAndRunOptions,
+  type SafeReplyPayload,
+} from './utils/interaction.js';
 
 // Dev-mode hot reload
 export {
@@ -152,6 +170,7 @@ export {
   type NumberConfigField,
   type PluginContext,
   type PluginErrorContext,
+  type PluginInspection,
   type PrefixCommandContext,
   type PrefixCommandDefinition,
   type RegisterPluginOptions,

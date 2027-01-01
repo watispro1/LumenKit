@@ -179,12 +179,12 @@ export function createPluginContext<TSchema extends ConfigSchema>(
       await configStore.delete(pluginName, guildId);
     },
 
-    getService<TService>(name: string): TService | undefined {
-      return manager.getService<TService>(name);
+    getService<TService>(key: string | import('./services.js').ServiceToken<TService>): TService | undefined {
+      return manager.getService<TService>(key);
     },
 
-    registerService<TService>(name: string, service: TService): void {
-      manager.registerService(name, service);
+    registerService<TService>(key: string | import('./services.js').ServiceToken<TService>, service: TService): void {
+      manager.registerService(key, service);
     },
 
     emit(event: string, payload?: unknown): void {

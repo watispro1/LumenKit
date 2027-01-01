@@ -1,0 +1,89 @@
+import type {
+  InteractionEditReplyOptions,
+  InteractionReplyOptions,
+  MessagePayload,
+  RepliableInteraction,
+} from 'discord.js';
+
+/** Discord REST error code for an expired or unknown interaction (3-second window exceeded). */
+const UNKNOWN_INTERACTION_CODE = 10062;
+
+/**
+ * Payload accepted by {@link safeReply}.
+ */
+export type SafeReplyPayload = string | MessagePayload | InteractionReplyOptions;
+
+/**
+ * Safely responds to a repliable Discord interaction without having to manually
+ * branch on `interaction.deferred` or `interaction.replied`:
+ * - If `deferred` and not yet `replied`, calls `editReply()`.
+ * - If already `replied`, calls `followUp()`.
+ * - Otherwise calls `reply()`.
+ *
+ * Returns `false` instead of throwing if the interaction has already expired
+ * (Discord error code `10062`).
+ */
+export async function safeReply(
+  interaction: RepliableInteraction,
+  payload: SafeReplyPayload,
+): Promise<boolean> {
+  try {
+    if (interaction.deferred && !interaction.replied) {
+      await interaction.editReply(payload as string | MessagePayload | InteractionEditReplyOptions);
+    } else if (interaction.replied) {
+      await interaction.followUp(payload);
+    } else {
+      await interaction.reply(payload);
+    }
+    return true;
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code === UNKNOWN_INTERACTION_CODE) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Options for {@link deferAndRun}.
+ */
+export interface DeferAndRunOptions {
+  /** Whether the deferred reply should be ephemeral (defaults to `false`). */
+  readonly ephemeral?: boolean;
+}
+
+/**
+ * Immediately defers an interaction to beat Discord's 3-second acknowledgement
+ * timeout, runs async `work()`, and sends the returned payload via {@link safeReply}.
+ * If `work()` returns `void` or `undefined`, no automatic reply is sent.
+ */
+export async function deferAndRun(
+  interaction: RepliableInteraction,
+  work: () => Promise<SafeReplyPayload | void> | SafeReplyPayload | void,
+  options?: DeferAndRunOptions,
+): Promise<boolean> {
+  if (!interaction.deferred && !interaction.replied) {
+    try {
+      await interaction.deferReply({ ephemeral: options?.ephemeral ?? false });
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code === UNKNOWN_INTERACTION_CODE) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  const result = await work();
+  if (result === undefined) {
+    return true;
+  }
+  return safeReply(interaction, result);
+}
