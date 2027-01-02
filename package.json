@@ -1,6 +1,6 @@
 {
   "name": "@watispro1/lumenkit",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Drop-in, type-safe modular plugin system for discord.js v14 bots",
   "author": "watispro1 (https://github.com/watispro1)",
   "license": "MIT",

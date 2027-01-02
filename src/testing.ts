@@ -67,7 +67,14 @@ export function createMockClient(options: MockClientOptions = {}): Client & Even
 
 /** Recorded reply payload captured by mock interactions and messages. */
 export interface RecordedReply {
-  readonly method: 'reply' | 'editReply' | 'followUp' | 'deferReply';
+  readonly method:
+    | 'reply'
+    | 'editReply'
+    | 'followUp'
+    | 'deferReply'
+    | 'update'
+    | 'deferUpdate'
+    | 'showModal';
   readonly payload: unknown;
 }
 
@@ -224,6 +231,18 @@ export function createMockButtonInteraction(
   const interaction = Object.assign(base, {
     customId,
     isButton: () => true,
+    async update(payload: unknown) {
+      replies.push({ method: 'update', payload });
+      return payload;
+    },
+    async deferUpdate(payload?: unknown) {
+      replies.push({ method: 'deferUpdate', payload });
+      return payload;
+    },
+    async showModal(modal: unknown) {
+      replies.push({ method: 'showModal', payload: modal });
+      return modal;
+    },
   });
   return { interaction: interaction as unknown as ButtonInteraction, replies };
 }
@@ -241,6 +260,18 @@ export function createMockSelectInteraction(
     customId,
     values: [...selectedValues],
     isStringSelectMenu: () => true,
+    async update(payload: unknown) {
+      replies.push({ method: 'update', payload });
+      return payload;
+    },
+    async deferUpdate(payload?: unknown) {
+      replies.push({ method: 'deferUpdate', payload });
+      return payload;
+    },
+    async showModal(modal: unknown) {
+      replies.push({ method: 'showModal', payload: modal });
+      return modal;
+    },
   });
   return { interaction: interaction as unknown as StringSelectMenuInteraction, replies };
 }
@@ -251,9 +282,10 @@ export function createMockSelectInteraction(
 export function createMockModalInteraction(
   customId: string,
   fields: Record<string, string> = {},
-  options: MockInteractionBaseOptions = {},
+  options: MockInteractionBaseOptions & { readonly fromMessage?: boolean } = {},
 ): { readonly interaction: ModalSubmitInteraction; readonly replies: readonly RecordedReply[] } {
   const { base, replies } = buildBaseInteraction(options);
+  const fromMessage = options.fromMessage ?? true;
   const interaction = Object.assign(base, {
     customId,
     fields: {
@@ -264,6 +296,19 @@ export function createMockModalInteraction(
       },
     },
     isModalSubmit: () => true,
+    isFromMessage: () => fromMessage,
+    ...(fromMessage
+      ? {
+          async update(payload: unknown) {
+            replies.push({ method: 'update', payload });
+            return payload;
+          },
+          async deferUpdate(payload?: unknown) {
+            replies.push({ method: 'deferUpdate', payload });
+            return payload;
+          },
+        }
+      : {}),
   });
   return { interaction: interaction as unknown as ModalSubmitInteraction, replies };
 }

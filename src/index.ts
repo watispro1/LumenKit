@@ -116,9 +116,27 @@ export {
 export {
   deferAndRun,
   safeReply,
+  safeUpdate,
   type DeferAndRunOptions,
   type SafeReplyPayload,
+  type UpdatableInteractionLike,
 } from './utils/interaction.js';
+export {
+  definePanel,
+  type DefinedPanel,
+  type DefinePanelOptions,
+  type PanelActionContext,
+  type PanelCodecs,
+  type PanelIdHelpers,
+  type PanelInteractionMeta,
+  type PanelLoadStateContext,
+  type PanelModalContext,
+  type PanelRenderContext,
+  type PanelRenderOutput,
+  type PanelSelectContext,
+  type PanelTabDefinition,
+  type PanelTransitionResult,
+} from './panel.js';
 
 // Dev-mode hot reload
 export {

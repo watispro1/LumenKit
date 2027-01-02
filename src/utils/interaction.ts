@@ -100,3 +100,53 @@ export async function deferAndRun(
     throw error;
   }
 }
+
+/**
+ * Minimal structural interface for interactions that support in-place message updates
+ * (buttons, select menus, and modals opened from a message component).
+ */
+export interface UpdatableInteractionLike {
+  readonly deferred?: boolean;
+  readonly replied?: boolean;
+  isFromMessage?(): boolean;
+  update?(payload: Record<string, unknown>): Promise<unknown>;
+  editReply?(payload: Record<string, unknown>): Promise<unknown>;
+  reply(payload: Record<string, unknown>): Promise<unknown>;
+}
+
+/**
+ * Updates an existing panel message in place when supported (`interaction.update`),
+ * falling back to `editReply` if deferred or ephemeral `reply` otherwise.
+ *
+ * Returns `false` instead of throwing if the interaction has already expired
+ * (Discord error code `10062`).
+ */
+export async function safeUpdate(
+  interaction: UpdatableInteractionLike,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const canUpdate =
+      typeof interaction.update === 'function' &&
+      (typeof interaction.isFromMessage !== 'function' || interaction.isFromMessage());
+
+    if (interaction.deferred && !interaction.replied && typeof interaction.editReply === 'function') {
+      await interaction.editReply(payload);
+    } else if (canUpdate) {
+      await interaction.update!(payload);
+    } else {
+      await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
+    }
+    return true;
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (code === UNKNOWN_INTERACTION_CODE) {
+      return false;
+    }
+    throw error;
+  }
+}
+
