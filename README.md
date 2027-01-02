@@ -1,34 +1,23 @@
 # LumenKit
 
-> **Status: v0.4.0 — Active Development (API may refine before 1.0)**  
+> **Status: v0.5.0 — Discord.js v14 Bot Framework**  
 > **Docs:** https://watispro1.github.io/LumenKit/
 
-**LumenKit** is a TypeScript-first, modular plugin system for `discord.js` v14 bots. Build drop-in, strongly typed plugins with commands, interactive tabbed panels (`definePanel`), events, components, guards, validated per-guild configuration, durable config stores, i18n, hot reload, and isolated error boundaries—registering cleanly into vanilla `discord.js`, Sapphire, discordx, Necord, or custom bot hosts.
+**LumenKit** is a TypeScript-first, modular **Discord.js v14 bot framework**. Boot a complete bot in one call with `createBot()`—with plugin auto-discovery, slash command auto-deployment, graceful shutdown, interactive tabbed panels (`definePanel`), composable guards, validated per-guild configuration, durable stores, i18n, hot reload, and isolated error boundaries. Every plugin you build can also drop into existing vanilla `discord.js`, Sapphire, discordx, or Necord bots.
 
 ## Why LumenKit?
 
-LumenKit is **not** a replacement for full bot frameworks like Sapphire or discordx—it is a **drop-in plugin layer** with strong typing and failure isolation:
-
-| Scenario | Recommended Tool |
-|---|---|
-| Full-featured monorepo bot with DI, decorators, or built-in stores | Sapphire, discordx, or Necord |
-| Distributable, isolated feature plugins (moderation, tickets, economy, tabbed panels) that work across *any* `discord.js` bot | **LumenKit** |
-| Adding modular plugins to an existing vanilla `discord.js` or framework bot without rewriting your core | **LumenKit** |
-
-## Features
-
-- **Type-Safe `definePlugin` API** — Full TypeScript inference (`strict: true`, zero `any`) for config schemas, commands, events, components, guards, and lifecycle hooks.
+- **Standalone Bot Framework** — `createBot()` manages your `discord.js` `Client`, least-privilege intents, `.env` loading, directory plugin auto-discovery (`pluginsDir`), slash command deployment on ready, and `SIGTERM`/`SIGINT` graceful shutdown.
+- **Modular Plugin Architecture** — Organize features as isolated plugins (`definePlugin`) with strict TypeScript inference (`strict: true`, zero `any`), explicit lifecycle states, semver dependencies, service tokens, and resource disposers.
 - **Interactive Panels (`definePanel` & `safeUpdate`)** — Build ephemeral, owner-locked tabbed control panels with in-place message updates, dropdowns, modals, and live state reloads on every click.
 - **Commands, Events & Components** — Slash commands (with `autocomplete`), User & Message Context Menus, prefix commands (with aliases and optional mention-as-prefix), `ClientEvents` + custom plugin event bus, and buttons / select menus / modals.
 - **Typed `customId` Codecs** — Versioned, Discord-safe (≤ 100 chars) parameter encoding and parsing via `createCustomIdCodec`.
 - **Middleware Guards** — Composable preconditions (`guildOnly`, `nsfwOnly`, `ownerOnly`, `requirePermissions`, `requireBotPermissions`, `requireRole`, `requireChannel`, `cooldown`, `rateLimit`) with silent deny, plugin-level defaults (`skipPluginGuards` opt-out), and atomic injectable stores for sharded bots.
 - **Validated Config & Durable Stores** — Declarative schema with defaults, constraints, custom validators, per-guild overrides, plus `MemoryConfigStore`, atomic `JsonFileConfigStore` (with schema version migrations & bulk ops), and TTL `CachedConfigStore` (`@watispro1/lumenkit/stores`).
-- **Command Deployment Helper** — `deployCommands()` pushes `getSlashCommandPayloads()` globally or per-guild via Discord REST.
-- **Isolated Error Boundaries & Resource Disposal** — Explicit lifecycle states, `PluginDisposer` cleanup, and per-phase error isolation without crashing the host bot.
-- **i18n Ready** — Zero-dependency translator with `{{var}}` interpolation, fallback locales, and Discord `LocalizationMap` generation.
-- **Dev-Mode Hot Reload & CLI Scaffolder** — `createHotReloader()` with automatic rollback on failure, plus `npx @watispro1/lumenkit create-plugin <name>`.
-- **Zero Side-Effects & Zero Runtime Dependencies** — `discord.js` is the only required peer dependency. Dual ESM + CJS build.
-- **Offline Unit Testing** — Built-in `@watispro1/lumenkit/testing` mocks (including `update`, `deferUpdate`, `showModal`, and `isFromMessage`) to test plugins and panels with zero Discord connection.
+- **Isolated Error Boundaries & Resource Disposal** — Explicit lifecycle states, `PluginDisposer` cleanup, and per-phase error isolation without crashing the bot.
+- **CLI Scaffolder & Dev-Mode Hot Reload** — `npx @watispro1/lumenkit create-app <name>`, `npx @watispro1/lumenkit create-plugin <name>`, and `createHotReloader()` with automatic rollback.
+- **Zero Runtime Dependencies** — `discord.js` is the only required peer dependency. Dual ESM + CJS build.
+- **Offline Unit Testing** — Built-in `@watispro1/lumenkit/testing` mocks (including `update`, `deferUpdate`, `showModal`, and `isFromMessage`) to test bots, plugins, and panels with zero Discord connection.
 
 ## Installation
 
@@ -40,13 +29,43 @@ Requires **Node.js ≥ 20** (22+ recommended) and **discord.js ≥ 14.16.0**.
 
 ## Quick Start
 
-### 1. Scaffold or Define a Plugin
+### 1. Scaffold a Bot App (or a Plugin)
 
 ```bash
+# Scaffold a complete standalone LumenKit bot
+npx @watispro1/lumenkit create-app my-bot
+
+# Or add a new typed plugin + test inside an existing project
 npx @watispro1/lumenkit create-plugin welcome --dir ./src/plugins
 ```
 
-Or define one directly:
+### 2. Boot Your Bot with `createBot()`
+
+```ts
+import { GatewayIntentBits } from 'discord.js';
+import { createBot } from '@watispro1/lumenkit';
+import { helloPlugin } from './plugins/hello.plugin.js';
+
+const bot = createBot({
+  env: true,
+  token: process.env.DISCORD_BOT_TOKEN,
+  intents: [GatewayIntentBits.Guilds],
+  plugins: [helloPlugin],
+  // Or auto-discover every plugin module from a folder:
+  // pluginsDir: './dist/plugins',
+  deploy: {
+    enabled: true,
+    guildId: process.env.DISCORD_DEV_GUILD_ID,
+  },
+  onReady(client) {
+    console.log(`Online as ${client.user?.tag}`);
+  },
+});
+
+await bot.start();
+```
+
+Or define a plugin directly:
 
 ```ts
 import {

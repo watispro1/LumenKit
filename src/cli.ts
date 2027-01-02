@@ -109,15 +109,141 @@ describe('${sanitized} plugin', () => {
   return { pluginFile, testFile };
 }
 
+/** Options for {@link scaffoldApp}. */
+export interface ScaffoldAppOptions {
+  /** Kebab-case bot application name (e.g. `'my-bot'`). */
+  readonly name: string;
+  /** Parent directory where `<name>/` should be created. */
+  readonly targetDir: string;
+}
+
+/** Result returned by {@link scaffoldApp}. */
+export interface ScaffoldAppResult {
+  readonly appDir: string;
+  readonly files: readonly string[];
+}
+
+/**
+ * Scaffolds a complete standalone LumenKit Discord bot application using `createBot()`.
+ */
+export async function scaffoldApp(options: ScaffoldAppOptions): Promise<ScaffoldAppResult> {
+  const sanitized = options.name.trim().toLowerCase();
+  if (!/^[a-z][a-z0-9-]*$/.test(sanitized)) {
+    throw new Error(
+      `Invalid app name "${options.name}". Use lowercase kebab-case starting with a letter (e.g. "my-bot").`,
+    );
+  }
+
+  const appDir = join(resolve(options.targetDir), sanitized);
+  const srcDir = join(appDir, 'src');
+  const pluginsDir = join(srcDir, 'plugins');
+  await mkdir(pluginsDir, { recursive: true });
+
+  const pkgJsonPath = join(appDir, 'package.json');
+  const tsconfigPath = join(appDir, 'tsconfig.json');
+  const envExamplePath = join(appDir, '.env.example');
+  const entryPath = join(srcDir, 'index.ts');
+
+  const pkgJson = JSON.stringify(
+    {
+      name: sanitized,
+      version: '0.1.0',
+      private: true,
+      type: 'module',
+      scripts: {
+        build: 'tsc',
+        start: 'node dist/index.js',
+        typecheck: 'tsc --noEmit',
+        test: 'vitest run',
+      },
+      dependencies: {
+        '@watispro1/lumenkit': '^0.5.0',
+        'discord.js': '^14.18.0',
+      },
+      devDependencies: {
+        '@types/node': '^22.10.0',
+        typescript: '^5.8.0',
+        vitest: '^3.0.0',
+      },
+    },
+    null,
+    2,
+  );
+
+  const tsconfig = JSON.stringify(
+    {
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'NodeNext',
+        moduleResolution: 'NodeNext',
+        outDir: 'dist',
+        rootDir: 'src',
+        strict: true,
+        esModuleInterop: true,
+        skipLibCheck: true,
+      },
+      include: ['src'],
+    },
+    null,
+    2,
+  );
+
+  const envExample = `DISCORD_BOT_TOKEN=your-bot-token-here
+# Optional: set for instant guild command sync during development
+DISCORD_DEV_GUILD_ID=
+`;
+
+  const entrySource = `import { GatewayIntentBits } from 'discord.js';
+import { createBot } from '@watispro1/lumenkit';
+import { helloPlugin } from './plugins/hello.plugin.js';
+
+const bot = createBot({
+  env: true,
+  token: process.env['DISCORD_BOT_TOKEN'],
+  intents: [GatewayIntentBits.Guilds],
+  plugins: [helloPlugin],
+  deploy: {
+    enabled: process.env['AUTO_REGISTER_COMMANDS'] !== 'false',
+    guildId: process.env['DISCORD_DEV_GUILD_ID']?.trim() || undefined,
+  },
+  onReady(readyClient) {
+    console.log(\`${sanitized} online as \${readyClient.user?.tag}\`);
+  },
+});
+
+await bot.start();
+`;
+
+  await writeFile(pkgJsonPath, `${pkgJson}\n`, 'utf8');
+  await writeFile(tsconfigPath, `${tsconfig}\n`, 'utf8');
+  await writeFile(envExamplePath, envExample, 'utf8');
+  await writeFile(entryPath, entrySource, 'utf8');
+
+  const starter = await scaffoldPlugin({ name: 'hello', targetDir: pluginsDir });
+
+  return {
+    appDir,
+    files: [
+      pkgJsonPath,
+      tsconfigPath,
+      envExamplePath,
+      entryPath,
+      starter.pluginFile,
+      starter.testFile,
+    ],
+  };
+}
+
 function printHelp(): void {
-  console.log(`LumenKit CLI (@watispro1/lumenkit)
+  console.log(`LumenKit Framework CLI (@watispro1/lumenkit)
 
 Usage:
+  npx @watispro1/lumenkit create-app <name> [--dir <path>]
   npx @watispro1/lumenkit create-plugin <name> [--dir <path>]
 
 Examples:
-  npx @watispro1/lumenkit create-plugin welcome
-  npx @watispro1/lumenkit create-plugin mod-tools --dir ./src/plugins
+  npx @watispro1/lumenkit create-app my-discord-bot
+  npx @watispro1/lumenkit create-plugin welcome --dir ./src/plugins
 `);
 }
 
@@ -129,6 +255,29 @@ export async function runCli(argv: readonly string[]): Promise<void> {
 
   if (!command || command === '-h' || command === '--help') {
     printHelp();
+    return;
+  }
+
+  if (command === 'create-app') {
+    const name = rest[0];
+    if (!name || name.startsWith('-')) {
+      console.error('Error: missing <name> argument.');
+      printHelp();
+      process.exitCode = 1;
+      return;
+    }
+
+    let targetDir = process.cwd();
+    const dirFlagIdx = rest.indexOf('--dir');
+    if (dirFlagIdx !== -1 && rest[dirFlagIdx + 1]) {
+      targetDir = rest[dirFlagIdx + 1]!;
+    }
+
+    const result = await scaffoldApp({ name, targetDir });
+    console.log(`Created LumenKit bot app in ${result.appDir}:`);
+    for (const file of result.files) {
+      console.log(`  - ${file}`);
+    }
     return;
   }
 

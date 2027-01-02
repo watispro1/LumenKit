@@ -40,12 +40,15 @@ import * as stores from '@watispro1/lumenkit/stores';
 import * as testing from '@watispro1/lumenkit/testing';
 
 const checks = [
+  typeof root.createBot === 'function',
+  typeof root.definePanel === 'function',
   typeof root.definePlugin === 'function',
   typeof root.createLumen === 'function',
   typeof root.LumenError === 'function',
   typeof root.createPluginDisposer === 'function',
   typeof root.createServiceToken === 'function',
   typeof root.safeReply === 'function',
+  typeof root.safeUpdate === 'function',
   typeof adapters.createSapphirePlugin === 'function',
   typeof stores.JsonFileConfigStore === 'function',
   typeof testing.createMockClient === 'function',
@@ -67,6 +70,8 @@ const stores = require('@watispro1/lumenkit/stores');
 const testing = require('@watispro1/lumenkit/testing');
 
 const checks = [
+  typeof root.createBot === 'function',
+  typeof root.definePanel === 'function',
   typeof root.definePlugin === 'function',
   typeof root.createLumen === 'function',
   typeof root.LumenError === 'function',
@@ -93,8 +98,8 @@ console.log('Packed CJS consumer check: OK');
     cwd: consumerDir,
     encoding: 'utf8',
   });
-  if (!cliHelp.includes('create-plugin')) {
-    throw new Error('Packed symlinked CLI help output missing create-plugin');
+  if (!cliHelp.includes('create-plugin') || !cliHelp.includes('create-app')) {
+    throw new Error('Packed symlinked CLI help output missing create-app or create-plugin');
   }
 
   const scaffoldDir = join(consumerDir, 'scaffolded');
@@ -102,13 +107,18 @@ console.log('Packed CJS consumer check: OK');
     cwd: consumerDir,
     stdio: 'inherit',
   });
+  execFileSync('node', [binLink, 'create-app', 'demo-bot', '--dir', scaffoldDir], {
+    cwd: consumerDir,
+    stdio: 'inherit',
+  });
 
   const { existsSync } = await import('node:fs');
   if (
     !existsSync(join(scaffoldDir, 'welcome.plugin.ts')) ||
-    !existsSync(join(scaffoldDir, 'welcome.plugin.test.ts'))
+    !existsSync(join(scaffoldDir, 'welcome.plugin.test.ts')) ||
+    !existsSync(join(scaffoldDir, 'demo-bot', 'src', 'index.ts'))
   ) {
-    throw new Error('Packed symlinked CLI failed to create scaffolded plugin files.');
+    throw new Error('Packed symlinked CLI failed to create scaffolded files.');
   }
   console.log('Packed symlinked CLI check: OK');
 } finally {

@@ -14,7 +14,16 @@ export {
   type PluginConfigOf,
 } from './definePlugin.js';
 
-// Manager & lifecycle
+// Standalone bot framework runtime & manager
+export {
+  createBot,
+  loadDotEnv,
+  loadPluginsFromDirectory,
+  LumenBot,
+  type BotDeployOptions,
+  type BotStartOptions,
+  type CreateBotOptions,
+} from './bot.js';
 export { createLumen, LumenManager } from './manager.js';
 
 // Config system & durable stores
