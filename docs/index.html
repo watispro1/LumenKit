@@ -40,7 +40,7 @@
         <span class="brand-mark" aria-hidden="true">LK</span>
         <span>LumenKit</span>
       </a>
-      <span class="version-tag">v0.3.0</span>
+      <span class="version-tag">v0.4.0</span>
     </div>
 
     <div class="topbar-right">
@@ -109,6 +109,7 @@
               <li><a class="nav-link" href="#lifecycle">Lifecycle &amp; Isolation</a></li>
               <li><a class="nav-link" href="#commands">Commands &amp; Autocomplete</a></li>
               <li><a class="nav-link" href="#customid">Typed customId Codecs</a></li>
+              <li><a class="nav-link" href="#panels">Interactive Panels</a></li>
               <li><a class="nav-link" href="#guards">Guards &amp; Middleware</a></li>
               <li><a class="nav-link" href="#config-stores">Config &amp; Durable Stores</a></li>
               <li><a class="nav-link" href="#deployment">Command Deployment</a></li>
@@ -139,7 +140,7 @@
         id="search-input"
         class="search-input"
         type="search"
-        placeholder="Search sections, guards, stores…"
+        placeholder="Search sections, panels, guards, stores…"
         autocomplete="off"
       />
       <button type="button" id="search-close" class="icon-btn" aria-label="Close search">Esc</button>
@@ -166,6 +167,7 @@
             <li><a class="nav-link" href="#lifecycle">Lifecycle &amp; Isolation</a></li>
             <li><a class="nav-link" href="#commands">Commands &amp; Autocomplete</a></li>
             <li><a class="nav-link" href="#customid">Typed customId Codecs</a></li>
+            <li><a class="nav-link" href="#panels">Interactive Panels</a></li>
             <li><a class="nav-link" href="#guards">Guards &amp; Middleware</a></li>
             <li><a class="nav-link" href="#config-stores">Config &amp; Durable Stores</a></li>
             <li><a class="nav-link" href="#deployment">Command Deployment</a></li>
@@ -186,17 +188,19 @@
     <!-- Main Editorial Content -->
     <main id="main-content">
       <div class="content-column">
-        <header class="hero" id="overview" data-keywords="install intro overview discord.js plugin typescript">
+        <header class="hero" id="overview" data-keywords="install intro overview discord.js plugin typescript definePanel">
           <p class="hero-eyebrow">TypeScript-First Discord.js Plugin System</p>
           <h1>Drop-in, isolated plugins for any <code>discord.js</code> v14 bot.</h1>
           <p class="hero-lead">
-            Author strongly typed plugins once with <code>definePlugin</code> and register them cleanly
-            into vanilla <code>discord.js</code>, Sapphire, discordx, Necord, or custom hosts—with zero
-            runtime dependencies and zero side-effects on import.
+            Author strongly typed plugins once with <code>definePlugin</code> and interactive tabbed
+            control panels with <code>definePanel</code>—registering cleanly into vanilla
+            <code>discord.js</code>, Sapphire, discordx, Necord, or custom hosts with zero runtime
+            dependencies and zero side-effects on import.
           </p>
 
           <div class="cta-row">
             <a class="btn primary" href="#quickstart">Get Started</a>
+            <a class="btn" href="#panels">Interactive Panels</a>
             <a class="btn" href="#api">API Reference</a>
             <a class="btn" href="https://github.com/watispro1/LumenKit/tree/main/examples" target="_blank" rel="noreferrer">View Examples</a>
           </div>
@@ -207,29 +211,30 @@
           </div>
 
           <div class="status-note">
-            <strong>Status: v0.1 — Early Release.</strong> The core architecture is tested and usable
-            in real bots; minor API refinements may happen before 1.0. Requires Node.js 20+ and
-            <code>discord.js</code> ^14.16.0.
+            <strong>Status: v0.4.0 — Active Development.</strong> Ships hardened lifecycle state
+            management, atomic cooldowns, <code>definePanel</code> + <code>safeUpdate</code> for
+            owner-locked in-place panels, and full offline panel testing mocks. Requires Node.js 20+
+            and <code>discord.js</code> ^14.16.0.
           </div>
         </header>
 
         <div class="feature-grid-wrap">
           <div class="feature-grid">
             <article class="feature-card">
+              <h3>Interactive Panels (<code>definePanel</code>)</h3>
+              <p>Owner-locked tabbed UIs with in-place <code>safeUpdate</code>, dropdowns, modals, and live state reloads on every click.</p>
+            </article>
+            <article class="feature-card">
               <h3>Strict TypeScript Inference</h3>
               <p>Zero <code>any</code>. Config schemas, slash/prefix/context commands, events, and <code>customId</code> params infer automatically.</p>
             </article>
             <article class="feature-card">
               <h3>Isolated Error Boundaries</h3>
-              <p>Every lifecycle hook, command, autocomplete, component, and guard runs inside a per-plugin error boundary.</p>
-            </article>
-            <article class="feature-card">
-              <h3>Durable Per-Guild Config</h3>
-              <p>Schema validation with defaults, atomic <code>JsonFileConfigStore</code> with migrations, and TTL <code>CachedConfigStore</code>.</p>
+              <p>Lifecycle states, resource disposers, and per-plugin error boundaries across commands, components, events, and guards.</p>
             </article>
             <article class="feature-card">
               <h3>Offline Testing Harness</h3>
-              <p>Built-in <code>@watispro1/lumenkit/testing</code> mocks cover slash, autocomplete, context menus, buttons, modals, and prefix commands.</p>
+              <p>Built-in <code>@watispro1/lumenkit/testing</code> mocks cover slash, autocomplete, context menus, buttons, selects, modals, <code>update</code>, and <code>showModal</code>.</p>
             </article>
           </div>
         </div>
@@ -429,6 +434,67 @@
           </ul>
         </section>
 
+        <!-- Interactive Panels -->
+        <section class="doc-section" id="panels" data-keywords="definePanel safeUpdate panel tabs modal select owner lock in-place update state reload">
+          <h2>Interactive Panels (<code>definePanel</code>)</h2>
+          <p>
+            Build private, tabbed Discord control panels (such as economy dashboards, mining/furnace/vault
+            UIs, or ticket panels) without repeating component codecs or owner checks. <code>definePanel()</code>
+            enforces four production guarantees out of the box:
+          </p>
+          <ul>
+            <li><strong>In-place message updates:</strong> Every tab switch, action button, select menu, and modal submit updates the existing ephemeral message via <code>safeUpdate()</code> (ignoring expired <code>10062</code> interactions cleanly).</li>
+            <li><strong>Owner-locked <code>customId</code>s:</strong> Every generated button, select, and modal embeds <code>ownerId</code> and rejects other users ephemerally before running any handler or state load.</li>
+            <li><strong>Live state reloads:</strong> <code>loadState()</code> runs fresh on every click so stale panels can never act on outdated database numbers.</li>
+            <li><strong>First-class modals &amp; tabs:</strong> Return <code>{ modal }</code> from <code>onAction</code> to open a popup, or return <code>{ tab, selection, notice }</code> to refresh the panel in place.</li>
+          </ul>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span>panel.plugin.ts</span>
+              <button type="button" class="copy-btn">Copy</button>
+            </div>
+            <pre><code><span class="tok-kw">import</span> { ActionRowBuilder, ButtonBuilder, ButtonStyle } <span class="tok-kw">from</span> <span class="tok-str">'discord.js'</span>;
+<span class="tok-kw">import</span> { definePanel, definePlugin, guildOnly } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
+
+<span class="tok-kw">const</span> panel = definePanel({
+  id: <span class="tok-str">'cl-p'</span>,
+  commandName: <span class="tok-str">'panel'</span>,
+  description: <span class="tok-str">'Open your private control panel'</span>,
+  tabs: [
+    { id: <span class="tok-str">'mine'</span>, label: <span class="tok-str">'Mine'</span> },
+    { id: <span class="tok-str">'vault'</span>, label: <span class="tok-str">'Vault'</span> },
+  ],
+  loadState: ({ guildId, userId }) =&gt; store.getUserSnapshot(guildId, userId),
+  onAction({ action, arg, guildId, userId }) {
+    <span class="tok-kw">if</span> (action === <span class="tok-str">'mine'</span>) {
+      store.mine(guildId, userId, Number(arg));
+      <span class="tok-kw">return</span> { notice: <span class="tok-str">'Extracted ore!'</span> };
+    }
+  },
+  render({ state, tab, notice, tabRow, ids }) {
+    <span class="tok-kw">const</span> actions = <span class="tok-kw">new</span> ActionRowBuilder&lt;ButtonBuilder&gt;().addComponents(
+      <span class="tok-kw">new</span> ButtonBuilder()
+        .setCustomId(ids.action(<span class="tok-str">'mine'</span>, <span class="tok-str">'1'</span>))
+        .setLabel(<span class="tok-str">'Mine Depth 1'</span>)
+        .setStyle(ButtonStyle.Success),
+    );
+    <span class="tok-kw">return</span> {
+      embeds: [{ title: <span class="tok-str">`Panel — ${tab}`</span>, description: notice ?? <span class="tok-str">`Stamina: ${state.stamina}/100`</span> }],
+      components: [tabRow, actions],
+    };
+  },
+});
+
+<span class="tok-kw">export const</span> panelPlugin = definePlugin({
+  name: <span class="tok-str">'control-panel'</span>,
+  guards: [guildOnly()],
+  commands: [panel.command],
+  components: [...panel.components],
+});</code></pre>
+          </div>
+        </section>
+
         <!-- Guards -->
         <section class="doc-section" id="guards" data-keywords="guard precondition permission role channel cooldown rateLimit silent skipPluginGuards">
           <h2>Guards &amp; Middleware</h2>
@@ -621,11 +687,12 @@ client.on(<span class="tok-str">'messageCreate'</span>, (m) =&gt; <span class="t
         </section>
 
         <!-- Offline Testing -->
-        <section class="doc-section" id="testing" data-keywords="vitest mock unit test offline createMockClient createMockSlashInteraction">
+        <section class="doc-section" id="testing" data-keywords="vitest mock unit test offline createMockClient createMockSlashInteraction update showModal">
           <h2>Offline Testing (<code>@watispro1/lumenkit/testing</code>)</h2>
           <p>
-            Test commands, autocomplete, context menus, buttons, select menus, modals, guards, and
-            lifecycle hooks in milliseconds with zero network calls.
+            Test commands, autocomplete, context menus, buttons, select menus, modals, interactive panels
+            (<code>update</code>, <code>deferUpdate</code>, <code>showModal</code>, <code>isFromMessage</code>),
+            guards, and lifecycle hooks in milliseconds with zero network calls.
           </p>
 
           <div class="code-block">
@@ -683,7 +750,7 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
         </section>
 
         <!-- API Reference -->
-        <section class="doc-section" id="api" data-keywords="api reference exports PluginContext SlashCommandContext ComponentContext safeReply deferAndRun createServiceToken inspect dependencies">
+        <section class="doc-section" id="api" data-keywords="api reference exports PluginContext SlashCommandContext ComponentContext definePanel safeReply safeUpdate deferAndRun createServiceToken createPluginDisposer LumenError inspect dependencies">
           <h2>API Reference</h2>
 
           <h3>Package Entrypoints</h3>
@@ -698,7 +765,7 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
               <tbody>
                 <tr>
                   <td><code>@watispro1/lumenkit</code></td>
-                  <td><code>definePlugin</code>, <code>createLumen</code>, <code>LumenManager</code> (with <code>inspect()</code> &amp; semver <code>dependencies</code>), <code>deployCommands</code>, <code>createServiceToken</code>, <code>safeReply</code>, <code>deferAndRun</code>, <code>createCustomIdCodec</code>, <code>createI18n</code>, <code>createHotReloader</code>, guards, config helpers</td>
+                  <td><code>definePlugin</code>, <code>definePanel</code>, <code>createLumen</code>, <code>LumenManager</code> (with <code>inspect()</code> &amp; semver <code>dependencies</code>), <code>deployCommands</code>, <code>createServiceToken</code>, <code>createPluginDisposer</code>, <code>LumenError</code>, <code>safeReply</code>, <code>safeUpdate</code>, <code>deferAndRun</code>, <code>createCustomIdCodec</code>, <code>createI18n</code>, <code>createHotReloader</code>, guards, config helpers</td>
                 </tr>
                 <tr>
                   <td><code>@watispro1/lumenkit/stores</code></td>
@@ -728,7 +795,7 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
               <tbody>
                 <tr>
                   <td><code>PluginContext&lt;TConfig&gt;</code></td>
-                  <td><code>pluginName</code>, <code>client</code>, <code>manager</code>, <code>config</code>, <code>getGuildConfig</code>, <code>setGuildConfig</code>, <code>resetGuildConfig</code>, <code>i18n</code>, <code>logger</code>, <code>shard</code>, <code>getService</code>, <code>registerService</code>, <code>emit</code></td>
+                  <td><code>pluginName</code>, <code>client</code>, <code>manager</code>, <code>config</code>, <code>getGuildConfig</code>, <code>setGuildConfig</code>, <code>resetGuildConfig</code>, <code>i18n</code>, <code>logger</code>, <code>shard</code>, <code>disposer</code>, <code>getService</code>, <code>registerService</code>, <code>emit</code></td>
                 </tr>
                 <tr>
                   <td><code>SlashCommandContext&lt;TConfig&gt;</code></td>
@@ -741,6 +808,10 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
                 <tr>
                   <td><code>ComponentContext&lt;TKind, TParams, TConfig&gt;</code></td>
                   <td><code>interaction</code>, <code>params</code>, <code>match?</code>, <code>plugin</code>, <code>t(key, params?)</code></td>
+                </tr>
+                <tr>
+                  <td><code>PanelRenderContext&lt;TState, TTab, TNotice&gt;</code></td>
+                  <td><code>state</code>, <code>tab</code>, <code>ownerId</code>, <code>selection</code>, <code>notice</code>, <code>tabRow</code>, <code>ids</code> (<code>tab</code>, <code>action</code>, <code>select</code>, <code>modal</code>)</td>
                 </tr>
               </tbody>
             </table>
@@ -769,6 +840,7 @@ describe(<span class="tok-str">'hello plugin'</span>, () =&gt; {
         <li><a class="toc-link" href="#lifecycle">Lifecycle</a></li>
         <li><a class="toc-link" href="#commands">Commands</a></li>
         <li><a class="toc-link" href="#customid">customId Codecs</a></li>
+        <li><a class="toc-link" href="#panels">Interactive Panels</a></li>
         <li><a class="toc-link" href="#guards">Guards</a></li>
         <li><a class="toc-link" href="#config-stores">Config Stores</a></li>
         <li><a class="toc-link" href="#deployment">Deployment</a></li>

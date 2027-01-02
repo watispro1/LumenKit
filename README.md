@@ -1,9 +1,9 @@
 # LumenKit
 
-> **Status: v0.1 — Early Release (API may change before 1.0)**  
+> **Status: v0.4.0 — Active Development (API may refine before 1.0)**  
 > **Docs:** https://watispro1.github.io/LumenKit/
 
-**LumenKit** is a TypeScript-first, modular plugin system for `discord.js` v14 bots. Build drop-in, strongly typed plugins with commands, events, interactive components, guards, validated per-guild configuration, durable config stores, i18n, hot reload, and isolated error boundaries—registering cleanly into vanilla `discord.js`, Sapphire, discordx, Necord, or custom bot hosts.
+**LumenKit** is a TypeScript-first, modular plugin system for `discord.js` v14 bots. Build drop-in, strongly typed plugins with commands, interactive tabbed panels (`definePanel`), events, components, guards, validated per-guild configuration, durable config stores, i18n, hot reload, and isolated error boundaries—registering cleanly into vanilla `discord.js`, Sapphire, discordx, Necord, or custom bot hosts.
 
 ## Why LumenKit?
 
@@ -12,22 +12,23 @@ LumenKit is **not** a replacement for full bot frameworks like Sapphire or disco
 | Scenario | Recommended Tool |
 |---|---|
 | Full-featured monorepo bot with DI, decorators, or built-in stores | Sapphire, discordx, or Necord |
-| Distributable, isolated feature plugins (moderation, tickets, economy) that work across *any* `discord.js` bot | **LumenKit** |
+| Distributable, isolated feature plugins (moderation, tickets, economy, tabbed panels) that work across *any* `discord.js` bot | **LumenKit** |
 | Adding modular plugins to an existing vanilla `discord.js` or framework bot without rewriting your core | **LumenKit** |
 
 ## Features
 
 - **Type-Safe `definePlugin` API** — Full TypeScript inference (`strict: true`, zero `any`) for config schemas, commands, events, components, guards, and lifecycle hooks.
+- **Interactive Panels (`definePanel` & `safeUpdate`)** — Build ephemeral, owner-locked tabbed control panels with in-place message updates, dropdowns, modals, and live state reloads on every click.
 - **Commands, Events & Components** — Slash commands (with `autocomplete`), User & Message Context Menus, prefix commands (with aliases and optional mention-as-prefix), `ClientEvents` + custom plugin event bus, and buttons / select menus / modals.
 - **Typed `customId` Codecs** — Versioned, Discord-safe (≤ 100 chars) parameter encoding and parsing via `createCustomIdCodec`.
-- **Middleware Guards** — Composable preconditions (`guildOnly`, `nsfwOnly`, `ownerOnly`, `requirePermissions`, `requireBotPermissions`, `requireRole`, `requireChannel`, `cooldown`, `rateLimit`) with silent deny, plugin-level defaults (`skipPluginGuards` opt-out), and injectable stores for sharded bots.
+- **Middleware Guards** — Composable preconditions (`guildOnly`, `nsfwOnly`, `ownerOnly`, `requirePermissions`, `requireBotPermissions`, `requireRole`, `requireChannel`, `cooldown`, `rateLimit`) with silent deny, plugin-level defaults (`skipPluginGuards` opt-out), and atomic injectable stores for sharded bots.
 - **Validated Config & Durable Stores** — Declarative schema with defaults, constraints, custom validators, per-guild overrides, plus `MemoryConfigStore`, atomic `JsonFileConfigStore` (with schema version migrations & bulk ops), and TTL `CachedConfigStore` (`@watispro1/lumenkit/stores`).
 - **Command Deployment Helper** — `deployCommands()` pushes `getSlashCommandPayloads()` globally or per-guild via Discord REST.
-- **Isolated Error Boundaries** — Plugin failures are caught per phase (`load`, `ready`, `unload`, `command`, `autocomplete`, `component`, `event`, `guard`) without crashing the host bot.
+- **Isolated Error Boundaries & Resource Disposal** — Explicit lifecycle states, `PluginDisposer` cleanup, and per-phase error isolation without crashing the host bot.
 - **i18n Ready** — Zero-dependency translator with `{{var}}` interpolation, fallback locales, and Discord `LocalizationMap` generation.
 - **Dev-Mode Hot Reload & CLI Scaffolder** — `createHotReloader()` with automatic rollback on failure, plus `npx @watispro1/lumenkit create-plugin <name>`.
 - **Zero Side-Effects & Zero Runtime Dependencies** — `discord.js` is the only required peer dependency. Dual ESM + CJS build.
-- **Offline Unit Testing** — Built-in `@watispro1/lumenkit/testing` mocks to test plugins with zero Discord connection.
+- **Offline Unit Testing** — Built-in `@watispro1/lumenkit/testing` mocks (including `update`, `deferUpdate`, `showModal`, and `isFromMessage`) to test plugins and panels with zero Discord connection.
 
 ## Installation
 
