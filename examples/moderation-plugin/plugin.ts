@@ -1,4 +1,4 @@
-import { PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
+import { MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import {
   createCustomIdCodec,
   defineComponent,
@@ -109,7 +109,7 @@ export const moderationPlugin = definePlugin({
 
         await interaction.reply({
           content: `Warned <@${targetUserId}>: ${reason} (threshold: ${cfg.maxWarnings})`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       },
     },
@@ -124,7 +124,7 @@ export const moderationPlugin = definePlugin({
         });
         await interaction.reply({
           content: `Message ${interaction.targetId} has been reported to moderators.`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       },
     },
@@ -149,7 +149,7 @@ export const moderationPlugin = definePlugin({
 
         await interaction.reply({
           content: `Recorded severity-${params.severity} warning for <@${params.targetUserId}>: ${reason}`,
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       },
     }),

@@ -1,4 +1,10 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, SlashCommandBuilder } from 'discord.js';
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  MessageFlags,
+  SlashCommandBuilder,
+} from 'discord.js';
 import {
   cooldown,
   createCustomIdCodec,
@@ -121,7 +127,7 @@ export const helloPlugin = definePlugin({
             user: interaction.user.username,
             count: nextCount,
           }),
-          ephemeral: true,
+          flags: MessageFlags.Ephemeral,
         });
       },
     }),

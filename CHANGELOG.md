@@ -5,6 +5,22 @@ All notable changes to **LumenKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2027-01-02
+
+### Added
+- **Standalone Bot Framework Runtime (`createBot` / `LumenBot`)**: manages the `discord.js` `Client` (least-privilege `GatewayIntentBits.Guilds` default), static `plugins` registration, `pluginsDir` directory auto-discovery, slash command auto-deployment on `ClientReady`, `onReady`/`onShutdown` hooks, and graceful `SIGTERM`/`SIGINT` shutdown.
+- **Directory Plugin Auto-Loader**: `loadPluginsFromDirectory(dir)` discovers and loads `LumenPlugin` exports alphabetically while ignoring `.d.ts`, `.map`, and test files.
+- **Zero-Dependency `.env` Loader**: `loadDotEnv(filePath?)` loads unset environment variables without overriding existing `process.env` values.
+- **CLI App Scaffolder**: `npx @watispro1/lumenkit create-app <name>` (`scaffoldApp`) generates a complete standalone LumenKit bot (`package.json`, `tsconfig.json`, `.env.example`, `src/index.ts` using `createBot()`, and a starter plugin + Vitest test).
+- **Framework Rebrand**: updated README, package metadata, and GitHub Pages documentation site to reflect LumenKit as a full TypeScript-first Discord.js v14 bot framework.
+
+## [0.4.0] - 2027-01-02
+
+### Added
+- **Interactive Panels (`definePanel`)**: declarative builder for private, tabbed Discord control panels with built-in owner-ID locking in every `customId`, live `loadState()` reload on every click, prebuilt tab bars, select menus, modals (`return { modal }`), and in-place updates.
+- **In-Place Update Helper (`safeUpdate`)**: updates buttons, select menus, and modals opened from message components via `interaction.update()` with graceful handling of expired (`10062`) interactions.
+- **Panel Testing Mocks**: added native `update`, `deferUpdate`, `showModal`, and `isFromMessage` support to `createMockButtonInteraction`, `createMockSelectInteraction`, and `createMockModalInteraction` in `@watispro1/lumenkit/testing`.
+
 ## [0.3.0] - 2026-12-31
 
 ### Breaking Changes

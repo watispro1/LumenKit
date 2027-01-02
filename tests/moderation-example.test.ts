@@ -72,7 +72,7 @@ describe('moderation example plugin & CLI scaffolder', () => {
     await lumen.handleInteraction(ok.interaction);
     expect(ok.replies[0]?.payload).toMatchObject({
       content: 'Warned <@u-2>: Spam (threshold: 3)',
-      ephemeral: true,
+      flags: 64,
     });
 
     // Report Message context menu

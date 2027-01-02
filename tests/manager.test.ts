@@ -296,7 +296,7 @@ describe('LumenManager & full plugin lifecycle', () => {
     await necordManager.handleInteraction(btn.interaction);
     expect(btn.replies[0]?.payload).toEqual({
       content: 'TestUser waved back! (Wave #3)',
-      ephemeral: true,
+      flags: 64,
     });
   });
 });

@@ -39,7 +39,7 @@ export async function scaffoldPlugin(options: ScaffoldPluginOptions): Promise<Sc
   const pluginFile = join(dir, `${sanitized}.plugin.ts`);
   const testFile = join(dir, `${sanitized}.plugin.test.ts`);
 
-  const pluginSource = `import { SlashCommandBuilder } from 'discord.js';
+  const pluginSource = `import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { cooldown, definePlugin, guildOnly } from '@watispro1/lumenkit';
 
 export const ${varName} = definePlugin({
@@ -70,7 +70,10 @@ export const ${varName} = definePlugin({
           : plugin.config;
 
         if (!cfg.enabled) {
-          await interaction.reply({ content: 'This plugin is disabled in this server.', ephemeral: true });
+          await interaction.reply({
+            content: 'This plugin is disabled in this server.',
+            flags: MessageFlags.Ephemeral,
+          });
           return;
         }
 

@@ -106,7 +106,10 @@ export const helloPlugin = definePlugin({
       kind: 'button',
       customId: greetButton,
       async execute({ interaction, params }) {
-        await interaction.reply({ content: `Wave #${params.count}!`, ephemeral: true });
+        await interaction.reply({
+          content: `Wave #${params.count}!`,
+          flags: MessageFlags.Ephemeral,
+        });
       },
     }),
   ],
