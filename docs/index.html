@@ -40,7 +40,7 @@
         <span class="brand-mark" aria-hidden="true">LK</span>
         <span>LumenKit</span>
       </a>
-      <span class="version-tag">v0.5.0</span>
+      <span class="version-tag">v0.5.1</span>
     </div>
 
     <div class="topbar-right">
@@ -211,9 +211,10 @@
           </div>
 
           <div class="status-note">
-            <strong>Status: v0.5.0 — Standalone Bot Framework.</strong> Ships <code>createBot()</code>
-            with directory plugin auto-loading, command auto-deployment, graceful shutdown,
-            <code>definePanel()</code> + <code>safeUpdate()</code>, and offline testing mocks.
+            <strong>Status: v0.5.1 — Standalone Bot Framework.</strong> Ships <code>createBot()</code>
+            with automatic <code>.env</code> loading, directory plugin auto-loading, command auto-deployment,
+            graceful shutdown, <code>definePanel()</code> + <code>safeUpdate()</code> (with
+            <code>defer</code> and attachment cleanup), and offline testing mocks.
             Requires Node.js 20+ and <code>discord.js</code> ^14.16.0.
           </div>
         </header>
@@ -265,17 +266,15 @@ npx @watispro1/lumenkit create-plugin welcome --dir ./src/plugins</code></pre>
 <span class="tok-kw">import</span> { createBot } <span class="tok-kw">from</span> <span class="tok-str">'@watispro1/lumenkit'</span>;
 <span class="tok-kw">import</span> { helloPlugin } <span class="tok-kw">from</span> <span class="tok-str">'./plugins/hello.plugin.js'</span>;
 
+<span class="tok-com">// Loads .env and reads DISCORD_BOT_TOKEN, DISCORD_DEV_GUILD_ID,</span>
+<span class="tok-com">// DISCORD_APP_ID, and AUTO_REGISTER_COMMANDS automatically.</span>
 <span class="tok-kw">const</span> bot = createBot({
   env: <span class="tok-kw">true</span>,
-  token: process.env.DISCORD_BOT_TOKEN,
   intents: [GatewayIntentBits.Guilds],
   plugins: [helloPlugin],
   <span class="tok-com">// Or auto-discover all plugin modules in a folder:</span>
   <span class="tok-com">// pluginsDir: './dist/plugins',</span>
-  deploy: {
-    enabled: <span class="tok-kw">true</span>,
-    guildId: process.env.DISCORD_DEV_GUILD_ID,
-  },
+  deploy: <span class="tok-kw">true</span>,
   onReady(client) {
     console.log(<span class="tok-str">`Online as ${client.user?.tag}`</span>);
   },

@@ -221,4 +221,109 @@ describe('definePanel', () => {
     };
     await expect(safeUpdate(expired, { content: 'hi' })).resolves.toBe(false);
   });
+
+  it('sends attachments: [] on panel updates so replaced image files never pile up', async () => {
+    const panel = definePanel<number, 'a' | 'b'>({
+      id: 'img',
+      commandName: 'imgpanel',
+      description: 'Panel with images',
+      tabs: [
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ],
+      loadState: () => 1,
+      render({ tab, tabRow }) {
+        return {
+          embeds: [{ title: `Tab ${tab}` }],
+          components: [tabRow],
+          files: [{ attachment: Buffer.from('img'), name: `${tab}.png` }],
+        };
+      },
+    });
+
+    const client = createMockClient({ ready: true });
+    const lumen = createLumen(client, { logger: createSilentLogger() });
+    await lumen.register(
+      definePlugin({
+        name: 'img-panel',
+        commands: [panel.command],
+        components: [...panel.components],
+      }),
+    );
+
+    const switchTab = createMockButtonInteraction(panel.createIds('alice', 'a').tab('b'), {
+      userId: 'alice',
+      guildId: 'g1',
+    });
+    await lumen.handleInteraction(switchTab.interaction);
+    expect(switchTab.replies).toHaveLength(1);
+    expect(switchTab.replies[0]?.method).toBe('update');
+    expect((switchTab.replies[0]?.payload as { attachments?: unknown[] }).attachments).toEqual([]);
+
+    await lumen.detach();
+  });
+
+  it('supports defer: true for slow panels while skipping deferral for modalActions', async () => {
+    const panel = definePanel<string, 'main' | 'extra'>({
+      id: 'slow',
+      commandName: 'slowpanel',
+      description: 'Slow panel with defer',
+      defer: true,
+      modalActions: ['open_modal'],
+      tabs: [
+        { id: 'main', label: 'Main' },
+        { id: 'extra', label: 'Extra' },
+      ],
+      loadState: async ({ tab }) => `loaded-${tab}`,
+      onAction({ action, ids }) {
+        if (action === 'open_modal') {
+          return {
+            modal: new ModalBuilder().setCustomId(ids.modal('m1')).setTitle('Quick Modal'),
+          };
+        }
+        return undefined;
+      },
+      render({ state, tabRow }) {
+        return {
+          embeds: [{ title: state }],
+          components: [tabRow],
+        };
+      },
+    });
+
+    const client = createMockClient({ ready: true });
+    const lumen = createLumen(client, { logger: createSilentLogger() });
+    await lumen.register(
+      definePlugin({
+        name: 'slow-panel',
+        commands: [panel.command],
+        components: [...panel.components],
+      }),
+    );
+
+    // 1. Slash command defers ephemerally then edits reply
+    const open = createMockSlashInteraction('slowpanel', { userId: 'alice', guildId: 'g1' });
+    await lumen.handleInteraction(open.interaction);
+    expect(open.replies.map((r) => r.method)).toEqual(['deferReply', 'editReply']);
+    expect((open.replies[0]?.payload as { flags?: number }).flags).toBe(MessageFlags.Ephemeral);
+
+    // 2. Tab switch calls deferUpdate then editReply with attachments: []
+    const tabClick = createMockButtonInteraction(panel.createIds('alice', 'main').tab('extra'), {
+      userId: 'alice',
+      guildId: 'g1',
+    });
+    await lumen.handleInteraction(tabClick.interaction);
+    expect(tabClick.replies.map((r) => r.method)).toEqual(['deferUpdate', 'editReply']);
+    expect((tabClick.replies[1]?.payload as { attachments?: unknown[] }).attachments).toEqual([]);
+
+    // 3. Action in modalActions does NOT defer and calls showModal directly
+    const modalBtn = createMockButtonInteraction(
+      panel.createIds('alice', 'main').action('open_modal'),
+      { userId: 'alice', guildId: 'g1' },
+    );
+    await lumen.handleInteraction(modalBtn.interaction);
+    expect(modalBtn.replies.map((r) => r.method)).toEqual(['showModal']);
+
+    await lumen.detach();
+  });
 });

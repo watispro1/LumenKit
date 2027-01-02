@@ -5,6 +5,15 @@ All notable changes to **LumenKit** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2027-01-02
+
+### Fixed
+- **`.env` Startup Crash**: `createBot({ env: true, deploy: true })` now resolves `DISCORD_BOT_TOKEN`, `DISCORD_APP_ID`, `DISCORD_DEV_GUILD_ID`, and `AUTO_REGISTER_COMMANDS` internally *after* `loadDotEnv()` runs. Removed pre-`.env` `process.env` reads from the `create-app` template, `examples/panel-bot/bot.ts`, `README.md`, and docs.
+- **Panel Attachment Pile-Up**: `definePanel()` updates now send `attachments: []` by default (unless `attachments` is explicitly returned by `render`), preventing replaced image files from accumulating on every click.
+- **Slow Panel Timeouts**: added `defer: true` and `modalActions` options to `definePanel()` so slow DB/API work defers immediately (`deferReply` / `deferUpdate`) without breaking modal-opening buttons.
+- **Retrying a Failed `start()`**: `LumenBot.start()` now rolls back partial state (detaching and removing signal handlers) and leaves `started = false` on failure so callers can safely retry `bot.start()`.
+- **Clean Generated Builds & Dev Audit**: excluded `**/*.test.ts` and `**/*.spec.ts` from the generated `create-app` `tsconfig.json`, added an end-to-end `.env`-only generated app boot check to `npm run verify:pack`, and upgraded `vitest` to `^5.1.2` to clear critical dev-dependency audit alerts.
+
 ## [0.5.0] - 2027-01-02
 
 ### Added

@@ -112,7 +112,7 @@ console.log('Packed CJS consumer check: OK');
     stdio: 'inherit',
   });
 
-  const { existsSync } = await import('node:fs');
+  const { existsSync, readFileSync } = await import('node:fs');
   if (
     !existsSync(join(scaffoldDir, 'welcome.plugin.ts')) ||
     !existsSync(join(scaffoldDir, 'welcome.plugin.test.ts')) ||
@@ -120,6 +120,53 @@ console.log('Packed CJS consumer check: OK');
   ) {
     throw new Error('Packed symlinked CLI failed to create scaffolded files.');
   }
+
+  // Verify generated app's tsconfig excludes test files and boots using ONLY .env
+  const appDir = join(scaffoldDir, 'demo-bot');
+  const appTsconfig = JSON.parse(readFileSync(join(appDir, 'tsconfig.json'), 'utf8'));
+  if (!Array.isArray(appTsconfig.exclude) || !appTsconfig.exclude.includes('**/*.test.ts')) {
+    throw new Error('Generated demo-bot tsconfig.json must exclude test files from dist.');
+  }
+  const appEntry = readFileSync(join(appDir, 'src', 'index.ts'), 'utf8');
+  if (appEntry.includes('process.env')) {
+    throw new Error('Generated demo-bot src/index.ts must not read process.env before createBot({ env: true }).');
+  }
+
+  writeFileSync(
+    join(appDir, '.env'),
+    'DISCORD_BOT_TOKEN=packed-dotenv-token\nDISCORD_DEV_GUILD_ID=packed-guild-1\n',
+  );
+  writeFileSync(
+    join(appDir, 'verify-dotenv-boot.mjs'),
+    `import { createBot } from '@watispro1/lumenkit';
+import { createMockClient, createSilentLogger } from '@watispro1/lumenkit/testing';
+
+const client = createMockClient({ ready: true });
+let seenToken = null;
+client.login = async (t) => { seenToken = t; return t; };
+
+const bot = createBot({
+  env: true,
+  client,
+  logger: createSilentLogger(),
+  gracefulShutdown: false,
+});
+await bot.start();
+if (seenToken !== 'packed-dotenv-token') {
+  throw new Error('Expected token from .env, got: ' + String(seenToken));
+}
+await bot.stop();
+console.log('Packed create-app .env boot check: OK');
+`,
+  );
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.DISCORD_BOT_TOKEN;
+  delete cleanEnv.DISCORD_DEV_GUILD_ID;
+  execFileSync('node', [join(appDir, 'verify-dotenv-boot.mjs')], {
+    cwd: appDir,
+    env: cleanEnv,
+    stdio: 'inherit',
+  });
   console.log('Packed symlinked CLI check: OK');
 } finally {
   rmSync(workDir, { recursive: true, force: true });

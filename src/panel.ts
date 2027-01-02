@@ -97,6 +97,11 @@ export interface PanelRenderOutput {
     ActionRowBuilder<ButtonBuilder> | ActionRowBuilder<StringSelectMenuBuilder>
   >;
   readonly files?: readonly unknown[];
+  /**
+   * Existing attachments to retain on update. Defaults to `[]` on panel updates
+   * so replaced images never pile up across clicks.
+   */
+  readonly attachments?: readonly unknown[];
 }
 
 /** Result returned by `onAction`, `onSelect`, or `onModal` handlers. */
@@ -160,6 +165,18 @@ export interface DefinePanelOptions<
   readonly defaultTab?: TTab;
   /** Whether the initial slash command reply is ephemeral (defaults to `true`). */
   readonly ephemeral?: boolean;
+  /**
+   * Immediately defer interactions (`deferReply` on `/panel`, `deferUpdate` on tabs,
+   * selects, modals, and non-modal actions) before running `loadState()` or handlers.
+   * Enable this if state loads or mutations can exceed Discord's 3-second window.
+   */
+  readonly defer?: boolean;
+  /**
+   * Action names that return `{ modal }` when `defer: true` is enabled.
+   * Discord forbids calling `showModal()` after `deferUpdate()`, so these actions
+   * skip deferral automatically.
+   */
+  readonly modalActions?: readonly string[];
   /** Message sent ephemerally when another user clicks someone else's panel. */
   readonly nonOwnerMessage?: string;
   /** Message sent ephemerally when the panel is used outside a guild. */
@@ -310,12 +327,39 @@ export function definePanel<
       codecs.modal.build({ ownerId, tab, modalId, arg }),
   });
 
-  const toMessagePayload = (output: PanelRenderOutput): Record<string, unknown> => {
+  const shouldDefer = options.defer === true;
+  const modalActionSet = new Set<string>(options.modalActions ?? []);
+
+  const deferComponentUpdate = async (interaction: {
+    readonly deferred?: boolean;
+    readonly replied?: boolean;
+    deferUpdate?(): Promise<unknown>;
+  }): Promise<void> => {
+    if (
+      shouldDefer &&
+      !interaction.deferred &&
+      !interaction.replied &&
+      typeof interaction.deferUpdate === 'function'
+    ) {
+      await interaction.deferUpdate();
+    }
+  };
+
+  const toMessagePayload = (
+    output: PanelRenderOutput,
+    isUpdate: boolean,
+  ): Record<string, unknown> => {
     const payload: Record<string, unknown> = {};
     if (output.content !== undefined) payload['content'] = output.content;
     if (output.embeds !== undefined) payload['embeds'] = output.embeds;
     if (output.components !== undefined) payload['components'] = output.components;
     if (output.files !== undefined) payload['files'] = output.files;
+    if (isUpdate) {
+      // Clear stale attachments on message updates so replaced images never pile up.
+      payload['attachments'] = output.attachments ?? [];
+    } else if (output.attachments !== undefined) {
+      payload['attachments'] = output.attachments;
+    }
     return payload;
   };
 
@@ -348,6 +392,10 @@ export function definePanel<
         return;
       }
 
+      if (shouldDefer && !interaction.deferred && !interaction.replied) {
+        await interaction.deferReply(ephemeral ? { flags: MessageFlags.Ephemeral } : undefined);
+      }
+
       const rawTab =
         typeof interaction.options?.getString === 'function'
           ? interaction.options.getString('tab')
@@ -375,10 +423,14 @@ export function definePanel<
         ids,
       });
 
-      await interaction.reply({
-        ...toMessagePayload(rendered),
-        ...(ephemeral ? { flags: MessageFlags.Ephemeral } : {}),
-      });
+      if (interaction.deferred && !interaction.replied) {
+        await interaction.editReply(toMessagePayload(rendered, false));
+      } else {
+        await interaction.reply({
+          ...toMessagePayload(rendered, false),
+          ...(ephemeral ? { flags: MessageFlags.Ephemeral } : {}),
+        });
+      }
     },
   };
 
@@ -394,6 +446,8 @@ export function definePanel<
         await interaction.reply({ content: guildOnlyMessage, flags: MessageFlags.Ephemeral });
         return;
       }
+
+      await deferComponentUpdate(interaction);
 
       const tab = resolveTab(params.tab);
       const ids = createIds(params.ownerId, tab);
@@ -417,7 +471,10 @@ export function definePanel<
         ids,
       });
 
-      await safeUpdate(interaction as unknown as UpdatableInteractionLike, toMessagePayload(rendered));
+      await safeUpdate(
+        interaction as unknown as UpdatableInteractionLike,
+        toMessagePayload(rendered, true),
+      );
     },
   });
 
@@ -432,6 +489,10 @@ export function definePanel<
       if (!interaction.guildId) {
         await interaction.reply({ content: guildOnlyMessage, flags: MessageFlags.Ephemeral });
         return;
+      }
+
+      if (!modalActionSet.has(params.action)) {
+        await deferComponentUpdate(interaction);
       }
 
       const initialTab = resolveTab(params.tab);
@@ -477,7 +538,10 @@ export function definePanel<
         ids: nextIds,
       });
 
-      await safeUpdate(interaction as unknown as UpdatableInteractionLike, toMessagePayload(rendered));
+      await safeUpdate(
+        interaction as unknown as UpdatableInteractionLike,
+        toMessagePayload(rendered, true),
+      );
     },
   });
 
@@ -493,6 +557,8 @@ export function definePanel<
         await interaction.reply({ content: guildOnlyMessage, flags: MessageFlags.Ephemeral });
         return;
       }
+
+      await deferComponentUpdate(interaction);
 
       const initialTab = resolveTab(params.tab);
       const typedPlugin = plugin as unknown as PluginContext<TConfig>;
@@ -532,7 +598,10 @@ export function definePanel<
         ids: nextIds,
       });
 
-      await safeUpdate(interaction as unknown as UpdatableInteractionLike, toMessagePayload(rendered));
+      await safeUpdate(
+        interaction as unknown as UpdatableInteractionLike,
+        toMessagePayload(rendered, true),
+      );
     },
   });
 
@@ -548,6 +617,14 @@ export function definePanel<
         await interaction.reply({ content: guildOnlyMessage, flags: MessageFlags.Ephemeral });
         return;
       }
+
+      await deferComponentUpdate(
+        interaction as unknown as {
+          readonly deferred?: boolean;
+          readonly replied?: boolean;
+          deferUpdate?(): Promise<unknown>;
+        },
+      );
 
       const initialTab = resolveTab(params.tab);
       const typedPlugin = plugin as unknown as PluginContext<TConfig>;
@@ -587,7 +664,10 @@ export function definePanel<
         ids: nextIds,
       });
 
-      await safeUpdate(interaction as unknown as UpdatableInteractionLike, toMessagePayload(rendered));
+      await safeUpdate(
+        interaction as unknown as UpdatableInteractionLike,
+        toMessagePayload(rendered, true),
+      );
     },
   });
 

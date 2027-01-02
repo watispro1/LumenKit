@@ -1,6 +1,6 @@
 # LumenKit
 
-> **Status: v0.5.0 — Discord.js v14 Bot Framework**  
+> **Status: v0.5.1 — Discord.js v14 Bot Framework**  
 > **Docs:** https://watispro1.github.io/LumenKit/
 
 **LumenKit** is a TypeScript-first, modular **Discord.js v14 bot framework**. Boot a complete bot in one call with `createBot()`—with plugin auto-discovery, slash command auto-deployment, graceful shutdown, interactive tabbed panels (`definePanel`), composable guards, validated per-guild configuration, durable stores, i18n, hot reload, and isolated error boundaries. Every plugin you build can also drop into existing vanilla `discord.js`, Sapphire, discordx, or Necord bots.
@@ -46,17 +46,15 @@ import { GatewayIntentBits } from 'discord.js';
 import { createBot } from '@watispro1/lumenkit';
 import { helloPlugin } from './plugins/hello.plugin.js';
 
+// Loads .env and reads DISCORD_BOT_TOKEN, DISCORD_DEV_GUILD_ID,
+// DISCORD_APP_ID, and AUTO_REGISTER_COMMANDS automatically.
 const bot = createBot({
   env: true,
-  token: process.env.DISCORD_BOT_TOKEN,
   intents: [GatewayIntentBits.Guilds],
   plugins: [helloPlugin],
   // Or auto-discover every plugin module from a folder:
   // pluginsDir: './dist/plugins',
-  deploy: {
-    enabled: true,
-    guildId: process.env.DISCORD_DEV_GUILD_ID,
-  },
+  deploy: true,
   onReady(client) {
     console.log(`Online as ${client.user?.tag}`);
   },

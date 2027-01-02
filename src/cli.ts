@@ -160,13 +160,13 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
         test: 'vitest run',
       },
       dependencies: {
-        '@watispro1/lumenkit': '^0.5.0',
+        '@watispro1/lumenkit': '^0.5.1',
         'discord.js': '^14.18.0',
       },
       devDependencies: {
         '@types/node': '^22.10.0',
         typescript: '^5.8.0',
-        vitest: '^3.0.0',
+        vitest: '^5.1.0',
       },
     },
     null,
@@ -186,6 +186,7 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
         skipLibCheck: true,
       },
       include: ['src'],
+      exclude: ['**/*.test.ts', '**/*.spec.ts'],
     },
     null,
     2,
@@ -194,6 +195,8 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
   const envExample = `DISCORD_BOT_TOKEN=your-bot-token-here
 # Optional: set for instant guild command sync during development
 DISCORD_DEV_GUILD_ID=
+# Optional: set to false to skip automatic command deployment on startup
+AUTO_REGISTER_COMMANDS=true
 `;
 
   const entrySource = `import { GatewayIntentBits } from 'discord.js';
@@ -202,13 +205,9 @@ import { helloPlugin } from './plugins/hello.plugin.js';
 
 const bot = createBot({
   env: true,
-  token: process.env['DISCORD_BOT_TOKEN'],
   intents: [GatewayIntentBits.Guilds],
   plugins: [helloPlugin],
-  deploy: {
-    enabled: process.env['AUTO_REGISTER_COMMANDS'] !== 'false',
-    guildId: process.env['DISCORD_DEV_GUILD_ID']?.trim() || undefined,
-  },
+  deploy: true,
   onReady(readyClient) {
     console.log(\`${sanitized} online as \${readyClient.user?.tag}\`);
   },

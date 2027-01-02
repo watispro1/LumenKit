@@ -1,6 +1,6 @@
 {
   "name": "@watispro1/lumenkit",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "TypeScript-first modular Discord.js v14 bot framework with interactive panels, guards, durable stores, and offline testing",
   "author": "watispro1 (https://github.com/watispro1)",
   "license": "MIT",
@@ -103,6 +103,6 @@
     "discord.js": "^14.18.0",
     "tsup": "^8.4.0",
     "typescript": "^5.8.2",
-    "vitest": "^3.0.9"
+    "vitest": "^5.1.2"
   }
 }

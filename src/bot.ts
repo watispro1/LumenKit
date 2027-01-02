@@ -88,8 +88,8 @@ export interface CreateBotOptions extends LumenManagerOptions {
   readonly plugins?: ReadonlyArray<LumenPlugin<ConfigSchema>>;
   /** Optional directory to scan and auto-load plugin modules from on `bot.start()`. */
   readonly pluginsDir?: string;
-  /** Optional slash command auto-deployment configuration on `ClientReady`. */
-  readonly deploy?: BotDeployOptions;
+  /** Optional slash command auto-deployment configuration on `ClientReady`. Pass `true` to use `.env` defaults. */
+  readonly deploy?: boolean | BotDeployOptions;
   /**
    * Attach `SIGTERM` and `SIGINT` handlers that call `bot.stop()` gracefully.
    * Defaults to `true`.
@@ -220,6 +220,30 @@ export class LumenBot {
     }
   }
 
+  private resolveDeployConfig(): BotDeployOptions | undefined {
+    const raw = this.options.deploy;
+    if (!raw) {
+      return undefined;
+    }
+    const cfg: BotDeployOptions = raw === true ? {} : raw;
+    const envEnabled = process.env['AUTO_REGISTER_COMMANDS'] !== 'false';
+    const envAppId = process.env['DISCORD_APP_ID']?.trim() || undefined;
+    const envGuildId = process.env['DISCORD_DEV_GUILD_ID']?.trim() || undefined;
+
+    return {
+      ...cfg,
+      enabled: cfg.enabled ?? envEnabled,
+      applicationId: cfg.applicationId ?? envAppId,
+      guildId: cfg.guildId ?? envGuildId,
+    };
+  }
+
+  private resolveToken(override?: string): string | undefined {
+    const candidate = override ?? this.options.token ?? process.env['DISCORD_BOT_TOKEN'];
+    const trimmed = candidate?.trim();
+    return trimmed && trimmed.length > 0 ? trimmed : undefined;
+  }
+
   /**
    * Queues a plugin to be registered on `start()`, or registers it immediately if
    * the bot has already started.
@@ -260,20 +284,21 @@ export class LumenBot {
   public async deployCommands(
     overrides?: Partial<BotDeployOptions> & { readonly token?: string },
   ): Promise<DeployCommandsResult> {
-    const token = overrides?.token ?? this.options.token ?? process.env['DISCORD_BOT_TOKEN'];
+    const deployCfg = this.resolveDeployConfig();
+    const token = this.resolveToken(overrides?.token);
     if (!token) {
       throw new Error('Cannot deploy commands: missing Discord bot token.');
     }
     const applicationId =
       overrides?.applicationId ??
-      this.options.deploy?.applicationId ??
+      deployCfg?.applicationId ??
       this.client.application?.id;
     if (!applicationId) {
       throw new Error('Cannot deploy commands: missing Discord applicationId.');
     }
-    const guildId = overrides?.guildId ?? this.options.deploy?.guildId;
-    const rest = overrides?.rest ?? this.options.deploy?.rest;
-    const extraPayloads = overrides?.extraPayloads ?? this.options.deploy?.extraPayloads;
+    const guildId = overrides?.guildId ?? deployCfg?.guildId;
+    const rest = overrides?.rest ?? deployCfg?.rest;
+    const extraPayloads = overrides?.extraPayloads ?? deployCfg?.extraPayloads;
 
     return deployCommands(this.manager, {
       token,
@@ -284,102 +309,137 @@ export class LumenBot {
     });
   }
 
+  private removeSignalHandlers(): void {
+    for (const { signal, handler } of this.signalHandlers) {
+      process.off(signal, handler);
+    }
+    this.signalHandlers = [];
+  }
+
   /**
    * Registers all configured plugins, attaches `LumenManager`, wires `ClientReady`
    * auto-deployment and graceful shutdown signals, and logs into Discord.
+   *
+   * If startup fails, cleans up partial state so `start()` can be retried safely.
    */
   public async start(startOptions: BotStartOptions = {}): Promise<this> {
     if (this.started) {
       return this;
     }
-    this.started = true;
     this.stopping = false;
 
-    // 1. Register static plugins + directory auto-loaded plugins
-    for (const entry of this.queuedPlugins) {
-      await this.manager.register(entry.plugin, entry.options);
-    }
-    this.queuedPlugins.length = 0;
-
-    if (this.options.pluginsDir) {
-      await this.loadPlugins(this.options.pluginsDir);
+    const token = this.resolveToken(startOptions.token);
+    if (!startOptions.skipLogin && !token) {
+      throw new Error(
+        'Missing Discord bot token. Set DISCORD_BOT_TOKEN (or pass `token` to createBot() / bot.start()), or pass `{ skipLogin: true }` for offline testing.',
+      );
     }
 
-    // 2. Attach LumenManager to the client
-    this.manager.attach();
+    const deployCfg = this.resolveDeployConfig();
+    const snapshotQueue = [...this.queuedPlugins];
+    let attached = false;
 
-    const token = startOptions.token ?? this.options.token;
+    try {
+      // 1. Register static plugins + directory auto-loaded plugins
+      for (const entry of snapshotQueue) {
+        if (!this.manager.hasPlugin(entry.plugin.name)) {
+          await this.manager.register(entry.plugin, entry.options);
+        }
+      }
 
-    // 3. Handle ready hook + optional auto-deployment
-    const handleReady = async (readyClient: Client): Promise<void> => {
-      try {
-        const deployCfg = this.options.deploy;
-        if (deployCfg && deployCfg.enabled !== false) {
-          const appId = deployCfg.applicationId ?? readyClient.application?.id;
-          if (!token && !deployCfg.rest) {
-            this.logger.warn('Skipping auto-deploy: missing bot token.');
-          } else if (!appId) {
-            this.logger.warn('Skipping auto-deploy: missing applicationId.');
-          } else {
-            const res = await deployCommands(this.manager, {
-              token: token ?? 'mock-token',
-              applicationId: appId,
-              ...(deployCfg.guildId ? { guildId: deployCfg.guildId } : {}),
-              ...(deployCfg.rest ? { rest: deployCfg.rest } : {}),
-              ...(deployCfg.extraPayloads ? { extraPayloads: deployCfg.extraPayloads } : {}),
-            });
-            this.logger.info(
-              `Deployed ${res.count} slash commands (${res.scope}${res.guildId ? ` ${res.guildId}` : ''}).`,
-            );
-            if (deployCfg.onDeployed) {
-              await deployCfg.onDeployed(res);
-            }
+      if (this.options.pluginsDir) {
+        const discovered = await loadPluginsFromDirectory(this.options.pluginsDir);
+        for (const plugin of discovered) {
+          if (!this.manager.hasPlugin(plugin.name)) {
+            await this.manager.register(plugin);
           }
         }
+      }
 
-        if (this.options.onReady) {
-          await this.options.onReady(readyClient, this);
+      // 2. Attach LumenManager to the client
+      this.manager.attach();
+      attached = true;
+
+      // 3. Handle ready hook + optional auto-deployment
+      const handleReady = async (readyClient: Client): Promise<void> => {
+        try {
+          if (deployCfg && deployCfg.enabled !== false) {
+            const appId = deployCfg.applicationId ?? readyClient.application?.id;
+            if (!token && !deployCfg.rest) {
+              this.logger.warn('Skipping auto-deploy: missing bot token.');
+            } else if (!appId) {
+              this.logger.warn('Skipping auto-deploy: missing applicationId.');
+            } else {
+              const res = await deployCommands(this.manager, {
+                token: token ?? 'mock-token',
+                applicationId: appId,
+                ...(deployCfg.guildId ? { guildId: deployCfg.guildId } : {}),
+                ...(deployCfg.rest ? { rest: deployCfg.rest } : {}),
+                ...(deployCfg.extraPayloads ? { extraPayloads: deployCfg.extraPayloads } : {}),
+              });
+              this.logger.info(
+                `Deployed ${res.count} slash commands (${res.scope}${res.guildId ? ` ${res.guildId}` : ''}).`,
+              );
+              if (deployCfg.onDeployed) {
+                await deployCfg.onDeployed(res);
+              }
+            }
+          }
+
+          if (this.options.onReady) {
+            await this.options.onReady(readyClient, this);
+          }
+        } catch (error) {
+          this.logger.error('Error during bot ready lifecycle', error);
         }
-      } catch (error) {
-        this.logger.error('Error during bot ready lifecycle', error);
+      };
+
+      // 4. Install graceful shutdown handlers (unless disabled)
+      if (this.options.gracefulShutdown !== false) {
+        const signals: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
+        for (const signal of signals) {
+          const handler = () => {
+            this.logger.info(`Received ${signal}, shutting down gracefully...`);
+            void this.stop().finally(() => {
+              process.exit(0);
+            });
+          };
+          process.on(signal, handler);
+          this.signalHandlers.push({ signal, handler });
+        }
       }
-    };
 
-    if (typeof this.client.isReady === 'function' && this.client.isReady()) {
-      await handleReady(this.client);
-    } else {
-      const readyEvent = Events?.ClientReady ?? 'ready';
-      this.client.once(readyEvent, (readyClient: Client) => {
-        void handleReady(readyClient);
-      });
-    }
-
-    // 4. Install graceful shutdown handlers (unless disabled)
-    if (this.options.gracefulShutdown !== false) {
-      const signals: readonly NodeJS.Signals[] = ['SIGTERM', 'SIGINT'];
-      for (const signal of signals) {
-        const handler = () => {
-          this.logger.info(`Received ${signal}, shutting down gracefully...`);
-          void this.stop().finally(() => {
-            process.exit(0);
+      // 5. Log in to Discord unless explicitly skipped
+      if (!startOptions.skipLogin) {
+        const readyEvent = Events?.ClientReady ?? 'ready';
+        if (!(typeof this.client.isReady === 'function' && this.client.isReady())) {
+          this.client.once(readyEvent, (readyClient: Client) => {
+            void handleReady(readyClient);
           });
-        };
-        process.on(signal, handler);
-        this.signalHandlers.push({ signal, handler });
+        }
+        await this.client.login(token!);
+        if (typeof this.client.isReady === 'function' && this.client.isReady()) {
+          await handleReady(this.client);
+        }
+      } else if (typeof this.client.isReady === 'function' && this.client.isReady()) {
+        await handleReady(this.client);
+      } else {
+        const readyEvent = Events?.ClientReady ?? 'ready';
+        this.client.once(readyEvent, (readyClient: Client) => {
+          void handleReady(readyClient);
+        });
       }
-    }
 
-    // 5. Log in to Discord unless explicitly skipped
-    if (!startOptions.skipLogin) {
-      if (!token) {
-        throw new Error(
-          'Missing Discord bot token. Pass `token` to createBot() or bot.start(token), or pass `{ skipLogin: true }` for offline testing.',
-        );
+      this.started = true;
+      return this;
+    } catch (error) {
+      this.removeSignalHandlers();
+      if (attached) {
+        await this.manager.detach().catch(() => {});
       }
-      await this.client.login(token);
+      this.started = false;
+      throw error;
     }
-
-    return this;
   }
 
   /**
@@ -392,10 +452,7 @@ export class LumenBot {
     }
     this.stopping = true;
 
-    for (const { signal, handler } of this.signalHandlers) {
-      process.off(signal, handler);
-    }
-    this.signalHandlers = [];
+    this.removeSignalHandlers();
 
     try {
       await this.manager.detach();
